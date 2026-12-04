@@ -1,0 +1,272 @@
+package app.bayt;
+
+import android.content.ContentResolver;
+import android.content.ContentValues;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.MediaStore;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+
+/** Poem in, finished Short out: voice → timeline → audio mix → frames → MP4 → saved to Movies/Bayt. */
+final class Generator {
+    static final int FPS = 30;
+    static final double MAX_SECONDS = 175;   // Shorts can be up to 3 minutes; keep a margin
+
+    interface Listener {
+        void onStatus(String text, float progress, Bitmap preview);
+    }
+
+    static final class Result {
+        Uri uri;
+        String title, description;
+        double seconds;
+        String look;
+    }
+
+    private final Context c;
+    private final Poem poem;
+    private final Listener l;
+    volatile boolean cancelled;
+
+    Generator(Context c, Poem poem, Listener l) {
+        this.c = c.getApplicationContext();
+        this.poem = poem;
+        this.l = l;
+    }
+
+    Result run() throws Exception {
+        // ---- 1. voice
+        List<float[]> clips = new ArrayList<>();
+        List<Integer> types = new ArrayList<>();
+        int steps = poem.verses.size() + (poem.hook.isEmpty() ? 0 : 1) + 1;
+        int done = 0;
+        if (!poem.hook.isEmpty()) {
+            status("Recording the intro…", 0.02f + 0.3f * done++ / steps);
+            clips.add(clip(Tts.speak(c, poem.hook, "", false)));
+            types.add(Timeline.HOOK);
+        }
+        for (int i = 0; i < poem.verses.size(); i++) {
+            checkCancel();
+            status("Reciting verse " + (i + 1) + " of " + poem.verses.size() + "…", 0.02f + 0.3f * done++ / steps);
+            Poem.Verse v = poem.verses.get(i);
+            clips.add(clip(Tts.speak(c, v.a, v.b, true)));
+            types.add(Timeline.VERSE);
+        }
+        checkCancel();
+        status("Recording the meaning…", 0.02f + 0.3f * done / steps);
+        clips.add(clip(Tts.speak(c, poem.meaning, "", false)));
+        types.add(Timeline.MEANING);
+
+        // ---- 2. look + timeline
+        String[] fonts = fontList();
+        Recipe rc = Recipe.random(c, fonts);
+        Random r = new Random(rc.seed);
+        Timeline tl = new Timeline();
+        double t = 0.35;
+        int verseIdx = 0;
+        for (int i = 0; i < clips.size(); i++) {
+            float[] x = clips.get(i);
+            int type = types.get(i);
+            Timeline.Seg s = new Timeline.Seg();
+            s.type = type;
+            s.start = t;
+            s.end = t + (double) x.length / AudioTools.SR;
+            if (type == Timeline.VERSE) {
+                Poem.Verse v = poem.verses.get(verseIdx);
+                s.index = verseIdx++;
+                if (v.b.isEmpty()) s.split = s.end;
+                else {
+                    double la = Poem.key(v.a).length(), lb = Poem.key(v.b).length();
+                    double ratio = la / Math.max(1, la + lb);
+                    s.split = t + (double) AudioTools.splitPoint(x, ratio) / AudioTools.SR;
+                }
+            }
+            tl.segs.add(s);
+            t = s.end;
+            boolean nextIsMeaning = i + 1 < clips.size() && types.get(i + 1) == Timeline.MEANING;
+            if (i + 1 < clips.size()) t += type == Timeline.HOOK ? 0.55 : nextIsMeaning ? 0.8 : 0.6 + r.nextDouble() * 0.25;
+        }
+        double total = t + 1.4;
+        if (total > MAX_SECONDS)
+            throw new Exception("This would be " + (int) total + " seconds — too long for a Short. Remove some verses.");
+        tl.finish(total);
+
+        // ---- 3. audio mix
+        checkCancel();
+        status("Mixing the sound…", 0.34f);
+        int n = (int) (total * AudioTools.SR);
+        float[] mix = new float[n];
+        for (int i = 0; i < clips.size(); i++) {
+            float[] x = clips.get(i);
+            int off = (int) (tl.segs.get(i).start * AudioTools.SR);
+            for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
+        }
+        String amb = Prefs.s(c, Prefs.AMBIENCE);
+        float[] bg = AudioTools.ambience(amb, n, rc.seed);
+        float level = amb.equals("wind") ? 0.05f : 0.045f;
+        int fadeIn = AudioTools.SR, fadeOut = (int) (AudioTools.SR * 1.3);
+        for (int i = 0; i < n; i++) {
+            float env = Math.min(1f, (float) i / fadeIn) * Math.min(1f, (float) (n - i) / fadeOut);
+            mix[i] += bg[i] * level * env;
+        }
+        float peak = 0;
+        for (float v : mix) peak = Math.max(peak, Math.abs(v));
+        float g = peak > 0.97f ? 0.97f / peak : 1f;
+        short[] pcm = new short[n];
+        for (int i = 0; i < n; i++) pcm[i] = (short) Math.max(-32767, Math.min(32767, mix[i] * g * 32767));
+        AudioTools.Aac aac = AudioTools.encodeAac(pcm);
+
+        // ---- 4. video
+        File out = new File(c.getCacheDir(), "render.mp4");
+        if (out.exists()) out.delete();
+        Renderer rd = new Renderer(c, rc, tl, poem, Prefs.s(c, Prefs.HANDLE));
+        Bitmap frame = Bitmap.createBitmap(Renderer.W, Renderer.H, Bitmap.Config.ARGB_8888);
+        Canvas cv = new Canvas(frame);
+        int frames = (int) Math.ceil(total * FPS);
+        VideoEncoder ve = VideoEncoder.open(out, aac);
+        boolean ok = false;
+        try {
+            for (int f = 0; f < frames; f++) {
+                if (cancelled) throw new InterruptedException();
+                double ft = (double) f / FPS;
+                rd.draw(cv, ft);
+                ve.frame(frame, (long) f * 1_000_000_000L / FPS);
+                if (f % 15 == 0) {
+                    Bitmap pv = Bitmap.createScaledBitmap(frame, 270, 480, true);
+                    l.onStatus("Drawing the video… " + (int) (100f * f / frames) + "%", 0.36f + 0.6f * f / frames, pv);
+                }
+            }
+            ve.finish();
+            ok = true;
+        } finally {
+            if (!ok) ve.release();
+            frame.recycle();
+        }
+
+        // ---- 5. save
+        status("Saving…", 0.98f);
+        String name = "Bayt_" + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date()) + ".mp4";
+        Uri uri = saveToMovies(out, name);
+        out.delete();
+
+        Result res = new Result();
+        res.uri = uri;
+        res.title = poem.title;
+        res.description = poem.fullDescription();
+        res.seconds = total;
+        res.look = rc.sig();
+        addHistory(c, poem, res);
+        status("Done", 1f);
+        return res;
+    }
+
+    private float[] clip(Tts.Pcm p) {
+        float[] x = AudioTools.trim(AudioTools.toFloat(p));
+        AudioTools.normalize(x);
+        return x;
+    }
+
+    private String[] fontList() {
+        try {
+            String[] all = c.getAssets().list("fonts");
+            List<String> f = new ArrayList<>();
+            if (all != null) for (String s : all) if (s.endsWith(".ttf")) f.add(s);
+            return f.toArray(new String[0]);
+        } catch (Exception e) {
+            return new String[0];
+        }
+    }
+
+    private void status(String s, float p) { l.onStatus(s, p, null); }
+
+    private void checkCancel() throws InterruptedException { if (cancelled) throw new InterruptedException(); }
+
+    private Uri saveToMovies(File src, String name) throws Exception {
+        ContentResolver cr = c.getContentResolver();
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+        v.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4");
+        v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/Bayt");
+        v.put(MediaStore.Video.Media.IS_PENDING, 1);
+        Uri uri = cr.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+        if (uri == null) throw new Exception("Could not save to Movies.");
+        try (InputStream in = new FileInputStream(src); OutputStream o = cr.openOutputStream(uri)) {
+            if (o == null) throw new Exception("Could not save to Movies.");
+            byte[] buf = new byte[65536];
+            int k;
+            while ((k = in.read(buf)) > 0) o.write(buf, 0, k);
+        }
+        v.clear();
+        v.put(MediaStore.Video.Media.IS_PENDING, 0);
+        cr.update(uri, v, null, null);
+        return uri;
+    }
+
+    // ---------------- history (for "already used" and daily-pace checks)
+
+    static JSONArray history(Context c) {
+        try { return new JSONArray(Prefs.s(c, Prefs.HISTORY, "[]")); } catch (Exception e) { return new JSONArray(); }
+    }
+
+    private static void addHistory(Context c, Poem p, Result r) {
+        try {
+            JSONArray h = history(c);
+            JSONObject e = new JSONObject()
+                    .put("t", System.currentTimeMillis())
+                    .put("id", p.id())
+                    .put("uri", r.uri.toString())
+                    .put("title", r.title)
+                    .put("desc", r.description)
+                    .put("sec", r.seconds)
+                    .put("poet", p.poet);
+            h.put(e);
+            JSONArray trimmed = new JSONArray();
+            for (int i = Math.max(0, h.length() - 500); i < h.length(); i++) trimmed.put(h.get(i));
+            Prefs.put(c, Prefs.HISTORY, trimmed.toString());
+        } catch (Exception ignored) { }
+    }
+
+    /** Most recent time this poem was made, or 0. */
+    static long lastMade(Context c, String id) {
+        JSONArray h = history(c);
+        long last = 0;
+        for (int i = 0; i < h.length(); i++) {
+            JSONObject e = h.optJSONObject(i);
+            if (e != null && id.equals(e.optString("id"))) last = Math.max(last, e.optLong("t"));
+        }
+        return last;
+    }
+
+    /** Different poems made today. */
+    static int madeToday(Context c) {
+        Calendar cal = Calendar.getInstance();
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        long start = cal.getTimeInMillis();
+        JSONArray h = history(c);
+        java.util.HashSet<String> ids = new java.util.HashSet<>();
+        for (int i = 0; i < h.length(); i++) {
+            JSONObject e = h.optJSONObject(i);
+            if (e != null && e.optLong("t") >= start) ids.add(e.optString("id"));
+        }
+        return ids.size();
+    }
+}

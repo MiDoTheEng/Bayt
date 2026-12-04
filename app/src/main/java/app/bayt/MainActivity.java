@@ -1,0 +1,779 @@
+package app.bayt;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.InputType;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.VideoView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Calendar;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@SuppressWarnings("deprecation")
+public class MainActivity extends Activity {
+    static final int BG = 0xFF0F0D0B, CARD = 0xFF1A1714, FIELD = 0xFF221E1A, GOLD = 0xFFC9A45C,
+            TXT = 0xFFEDE6DA, MUTE = 0xFF8F857A, RED = 0xFFE0796B, GREEN = 0xFF8CC084, AMBER = 0xFFE5B85C;
+
+    private final ExecutorService ex = Executors.newSingleThreadExecutor();
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private FrameLayout root;
+    private Typeface arabic;
+    private Poem poem;
+    private Generator gen;
+    private AudioTrack player;
+    private String screen = "compose";
+
+    // review fields
+    private final List<EditText[]> verseFields = new ArrayList<>();
+    private EditText hookF, meaningF, titleF, descF, tagsF;
+    private CheckBox confirmPd;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        arabic = Renderer.loadFont(this, "Amiri-Regular.ttf");
+        if (arabic == null) arabic = Typeface.SERIF;
+        root = new FrameLayout(this);
+        root.setBackgroundColor(BG);
+        root.setOnApplyWindowInsetsListener((v, in) -> {
+            v.setPadding(in.getSystemWindowInsetLeft(), in.getSystemWindowInsetTop(),
+                    in.getSystemWindowInsetRight(), in.getSystemWindowInsetBottom());
+            return in.consumeSystemWindowInsets();
+        });
+        setContentView(root);
+        takeShared(getIntent());
+        showCompose();
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (takeShared(i) && gen == null) showCompose();
+    }
+
+    private boolean takeShared(Intent i) {
+        if (i != null && Intent.ACTION_SEND.equals(i.getAction())) {
+            String t = i.getStringExtra(Intent.EXTRA_TEXT);
+            if (t != null && !t.trim().isEmpty()) {
+                Prefs.put(this, Prefs.DRAFT, t);
+                Prefs.put(this, Prefs.DRAFT_POET, "");
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (screen.equals("progress")) return;
+        if (screen.equals("compose")) super.onBackPressed();
+        else if (screen.equals("settings") || screen.equals("library") || screen.equals("review")) showCompose();
+        else showCompose();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (player != null) player.release();
+        ex.shutdownNow();
+    }
+
+    // ================================================================== screens
+
+    private void showCompose() {
+        screen = "compose";
+        LinearLayout col = page("Bayt  ·  بيت", true);
+        col.addView(label("Paste a poem from Diwan, or share it to Bayt. Bayt checks it, adds the tashkeel and "
+                + "the meaning, then makes a unique, monetization-safe Short.", 14, MUTE));
+        gap(col, 10);
+        col.addView(engineLine());
+        gap(col, 14);
+
+        EditText poemF = field("الصق الأبيات هنا — كل شطر في سطر، أو الشطران في سطر واحد بينهما ***", true, 9);
+        poemF.setText(Prefs.s(this, Prefs.DRAFT, ""));
+        col.addView(poemF);
+        gap(col, 10);
+        EditText poetF = field("اسم الشاعر (اختياري)", true, 1);
+        poetF.setText(Prefs.s(this, Prefs.DRAFT_POET, ""));
+        col.addView(poetF);
+        gap(col, 16);
+
+        col.addView(btn("Check & prepare", true, v -> {
+            String text = poemF.getText().toString();
+            Prefs.put(this, Prefs.DRAFT, text);
+            Prefs.put(this, Prefs.DRAFT_POET, poetF.getText().toString());
+            List<Poem.Verse> vs = Poem.parse(text);
+            if (vs.isEmpty()) { toast("Paste at least one Arabic verse."); return; }
+            if (vs.size() > 10) { toast("Keep it to 10 verses or fewer — a Short must stay short."); return; }
+            if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) {
+                toast("Add your Gemini API key first — Bayt needs it to check the poem.");
+                showSettings();
+                return;
+            }
+            Poem p = new Poem();
+            p.verses = vs;
+            p.poet = poetF.getText().toString().trim();
+            runCheck(p);
+        }));
+        gap(col, 10);
+        LinearLayout row = row();
+        row.addView(weight(btn("My videos", false, v -> showLibrary())));
+        gapH(row, 10);
+        row.addView(weight(btn("Clear", false, v -> {
+            Prefs.put(this, Prefs.DRAFT, "");
+            Prefs.put(this, Prefs.DRAFT_POET, "");
+            showCompose();
+        })));
+        col.addView(row);
+    }
+
+    private void runCheck(Poem p) {
+        showBusy("Checking the poem: tashkeel, poet, copyright, ad-safety, meaning…");
+        ex.submit(() -> {
+            try {
+                Ai.prepare(this, p);
+                ui.post(() -> { poem = p; showReview(); });
+            } catch (Exception e) {
+                ui.post(() -> { if (poem != null && poem.checked) showReview(); else showCompose(); error(e); });
+            }
+        });
+    }
+
+    private void showReview() {
+        screen = "review";
+        LinearLayout col = page("Review", false);
+        int cutoff = Calendar.getInstance().get(Calendar.YEAR) - 71;
+        boolean blocked = false;
+
+        // ---------- safety
+        LinearLayout safe = card();
+        safe.addView(label("Earning protection", 17, GOLD));
+        gap(safe, 6);
+        if (poem.deathYear == null) {
+            safe.addView(status(AMBER, "Copyright: the poet's death year is unknown. Only use it if you are sure the poet died before " + cutoff + "."));
+        } else if (poem.deathYear > cutoff) {
+            blocked = true;
+            safe.addView(status(RED, "Copyright: BLOCKED. " + (poem.deathYear >= 9999 ? "The poet is alive" : "The poet died in " + poem.deathYear)
+                    + " — the poem is still under copyright. It can get claims and stop monetization. Choose a classical poem."));
+        } else {
+            safe.addView(status(GREEN, "Copyright: public domain (poet died in " + poem.deathYear + ")."));
+        }
+        if (poem.adSafe) safe.addView(status(GREEN, "Advertiser-friendly: yes."));
+        else {
+            blocked = true;
+            safe.addView(status(RED, "Advertiser-friendly: NO — " + (poem.adIssue.isEmpty() ? "the content would get limited ads." : poem.adIssue)
+                    + " Remove those verses below and press Re-check."));
+        }
+        long last = Generator.lastMade(this, poem.id());
+        if (last > 0)
+            safe.addView(status(AMBER, "You already made a video of this poem on " + date(last)
+                    + ". Uploading the same poem again looks repetitive — pick a different one if you can."));
+        int today = Generator.madeToday(this);
+        if (today >= 2)
+            safe.addView(status(AMBER, "You've made " + today + " different Shorts today. 1–2 a day keeps the channel looking hand-made, not mass-produced."));
+        if (poem.tashkeelKept > 0)
+            safe.addView(status(AMBER, "In " + poem.tashkeelKept + " place(s) the AI tried to change a word, so your original text was kept there. Add the harakat yourself if you can."));
+        safe.addView(status(GREEN, "Originality: every Short gets your spoken intro + meaning, a new look and new background sound."));
+        if (poem.deathYear == null) {
+            confirmPd = new CheckBox(this);
+            confirmPd.setText("I'm sure this poet died more than 70 years ago");
+            confirmPd.setTextColor(TXT);
+            safe.addView(confirmPd);
+        } else confirmPd = null;
+        col.addView(safe);
+
+        // ---------- verses
+        col.addView(label("Verses (with tashkeel — edit if needed)", 15, GOLD));
+        gap(col, 6);
+        verseFields.clear();
+        for (int i = 0; i < poem.verses.size(); i++) {
+            Poem.Verse v = poem.verses.get(i);
+            LinearLayout cv = card();
+            EditText a = field("الشطر الأول", true, 1);
+            a.setText(v.a);
+            EditText bF = field("الشطر الثاني", true, 1);
+            bF.setText(v.b);
+            cv.addView(a);
+            gap(cv, 6);
+            cv.addView(bF);
+            final int idx = i;
+            TextView rm = label("Remove this verse", 13, RED);
+            rm.setPadding(0, dp(8), 0, 0);
+            rm.setOnClickListener(x -> {
+                collect();
+                if (poem.verses.size() <= 1) { toast("At least one verse is needed."); return; }
+                poem.verses.remove(idx);
+                showReview();
+            });
+            cv.addView(rm);
+            verseFields.add(new EditText[]{a, bF});
+            col.addView(cv);
+        }
+
+        // ---------- spoken parts + captions
+        LinearLayout sp = card();
+        sp.addView(label("Poet", 13, MUTE));
+        sp.addView(label(poem.poet.isEmpty() ? "(unknown)" : poem.poet + (poem.era.isEmpty() ? "" : "  ·  " + poem.era), 18, TXT, arabic));
+        gap(sp, 10);
+        sp.addView(label("Spoken intro (optional)", 13, MUTE));
+        hookF = field("مقدمة قصيرة تُقال في البداية", true, 2);
+        hookF.setText(poem.hook);
+        sp.addView(hookF);
+        gap(sp, 10);
+        sp.addView(label("Meaning — spoken and shown. This is what makes each Short original (required).", 13, MUTE));
+        meaningF = field("شرح المعنى", true, 3);
+        meaningF.setText(poem.meaning);
+        sp.addView(meaningF);
+        col.addView(sp);
+
+        LinearLayout cap = card();
+        cap.addView(label("YouTube title", 13, MUTE));
+        titleF = field("العنوان", true, 1);
+        titleF.setText(poem.title);
+        cap.addView(titleF);
+        gap(cap, 8);
+        cap.addView(label("Description", 13, MUTE));
+        descF = field("الوصف", true, 3);
+        descF.setText(poem.description);
+        cap.addView(descF);
+        gap(cap, 8);
+        cap.addView(label("Hashtags (3–5, separated by spaces)", 13, MUTE));
+        tagsF = field("شعر_عربي", true, 1);
+        tagsF.setText(TextUtils.join(" ", poem.tags));
+        cap.addView(tagsF);
+        col.addView(cap);
+
+        gap(col, 6);
+        final boolean isBlocked = blocked;
+        Button go = btn(isBlocked ? "Blocked — fix the red items" : "Make the video", true, v -> {
+            collect();
+            if (isBlocked) { toast("Fix the red items first (or choose another poem)."); return; }
+            if (confirmPd != null && !confirmPd.isChecked()) { toast("Confirm the poet died over 70 years ago, or choose another poem."); return; }
+            if (poem.wordCount(poem.meaning) < 8) { toast("Write the meaning (at least 8 words) — it keeps the channel monetizable."); return; }
+            if (poem.title.trim().isEmpty()) { toast("Add a title."); return; }
+            startGenerate();
+        });
+        if (isBlocked) go.setAlpha(0.5f);
+        col.addView(go);
+        gap(col, 10);
+        col.addView(btn("Re-check after edits", false, v -> { collect(); runCheck(poem); }));
+    }
+
+    private void collect() {
+        if (poem == null) return;
+        for (int i = 0; i < verseFields.size() && i < poem.verses.size(); i++) {
+            poem.verses.get(i).a = verseFields.get(i)[0].getText().toString().trim();
+            poem.verses.get(i).b = verseFields.get(i)[1].getText().toString().trim();
+        }
+        List<Poem.Verse> keep = new ArrayList<>();
+        for (Poem.Verse v : poem.verses) if (!v.a.isEmpty() || !v.b.isEmpty()) {
+            if (v.a.isEmpty()) { v.a = v.b; v.b = ""; }
+            keep.add(v);
+        }
+        poem.verses = keep;
+        if (hookF != null) poem.hook = hookF.getText().toString().trim();
+        if (meaningF != null) poem.meaning = meaningF.getText().toString().trim();
+        if (titleF != null) poem.title = titleF.getText().toString().trim();
+        if (descF != null) poem.description = descF.getText().toString().trim();
+        if (tagsF != null) {
+            List<String> t = new ArrayList<>();
+            for (String s : tagsF.getText().toString().split("[\\s,،]+")) {
+                s = s.replace("#", "").trim();
+                if (!s.isEmpty() && t.size() < 5) t.add(s);
+            }
+            poem.tags = t;
+        }
+    }
+
+    private void startGenerate() {
+        screen = "progress";
+        LinearLayout col = page("Making your Short", false);
+        ImageView preview = new ImageView(this);
+        preview.setBackgroundColor(CARD);
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(216), dp(384));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        col.addView(preview, lp);
+        gap(col, 16);
+        TextView st = label("Starting…", 15, TXT);
+        st.setGravity(Gravity.CENTER);
+        col.addView(st);
+        gap(col, 10);
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        col.addView(bar, new LinearLayout.LayoutParams(-1, dp(10)));
+        gap(col, 8);
+        col.addView(label("Keep Bayt open while it works. The voice is cached, so a second look of the same poem costs nothing.", 13, MUTE));
+        gap(col, 16);
+        col.addView(btn("Cancel", false, v -> { if (gen != null) gen.cancelled = true; }));
+
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        final Generator g = new Generator(this, poem, (text, p, pv) -> ui.post(() -> {
+            st.setText(text);
+            bar.setProgress((int) (p * 1000));
+            if (pv != null) preview.setImageBitmap(pv);
+        }));
+        gen = g;
+        ex.submit(() -> {
+            try {
+                Generator.Result r = g.run();
+                ui.post(() -> { done(); showResult(r.uri, r.title, r.description, r.seconds, true); });
+            } catch (InterruptedException e) {
+                ui.post(() -> { done(); toast("Cancelled."); showReview(); });
+            } catch (Throwable e) {
+                ui.post(() -> { done(); showReview(); error(e); });
+            }
+        });
+    }
+
+    private void done() {
+        gen = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    private void showResult(Uri uri, String title, String desc, double sec, boolean fresh) {
+        screen = "result";
+        LinearLayout col = page("Your Short", false);
+        FrameLayout box = new FrameLayout(this);
+        VideoView vv = new VideoView(this);
+        box.addView(vv, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(243), dp(432));
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        col.addView(box, lp);
+        vv.setVideoURI(uri);
+        vv.setOnPreparedListener(mp -> { mp.setLooping(true); vv.start(); });
+        vv.setOnErrorListener((mp, w, e) -> { toast("Preview can't play here — the file is saved in Movies/Bayt."); return true; });
+        gap(col, 10);
+        TextView info = label("Saved to Movies/Bayt  ·  " + (int) Math.round(sec) + " seconds", 13, MUTE);
+        info.setGravity(Gravity.CENTER);
+        col.addView(info);
+        gap(col, 14);
+
+        col.addView(btn("Share / upload", true, v -> {
+            Intent s = new Intent(Intent.ACTION_SEND);
+            s.setType("video/mp4");
+            s.putExtra(Intent.EXTRA_STREAM, uri);
+            s.putExtra(Intent.EXTRA_TITLE, title);
+            s.putExtra(Intent.EXTRA_SUBJECT, title);
+            s.putExtra(Intent.EXTRA_TEXT, desc);
+            s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(s, "Upload your Short"));
+        }));
+        gap(col, 8);
+        LinearLayout r1 = row();
+        r1.addView(weight(btn("Copy title", false, v -> copy("Title", title))));
+        gapH(r1, 8);
+        r1.addView(weight(btn("Copy description", false, v -> copy("Description", desc))));
+        col.addView(r1);
+        gap(col, 8);
+        if (fresh && poem != null) {
+            col.addView(btn("Another look (same voice, free)", false, v -> startGenerate()));
+            gap(col, 8);
+        }
+        col.addView(btn("New poem", false, v -> {
+            poem = null;
+            Prefs.put(this, Prefs.DRAFT, "");
+            Prefs.put(this, Prefs.DRAFT_POET, "");
+            showCompose();
+        }));
+        gap(col, 14);
+        LinearLayout tips = card();
+        tips.addView(label("Before you upload", 15, GOLD));
+        tips.addView(label("• Use the title and description as they are. Don't add unrelated or trending hashtags.\n"
+                + "• Upload one version of each poem only.\n"
+                + "• Post 1–2 Shorts a day, at steady times, not in bursts.\n"
+                + "• Reply to comments about the poem; it builds a real audience.", 14, TXT));
+        col.addView(tips);
+    }
+
+    private void showLibrary() {
+        screen = "library";
+        LinearLayout col = page("My videos", false);
+        JSONArray h = Generator.history(this);
+        if (h.length() == 0) col.addView(label("No videos yet.", 15, MUTE));
+        for (int i = h.length() - 1; i >= 0; i--) {
+            JSONObject e = h.optJSONObject(i);
+            if (e == null) continue;
+            LinearLayout cv = card();
+            cv.addView(label(e.optString("title", "(no title)"), 17, TXT, arabic));
+            cv.addView(label(date(e.optLong("t")) + "  ·  " + e.optString("poet", ""), 13, MUTE));
+            final Uri u = Uri.parse(e.optString("uri"));
+            final String t = e.optString("title"), d = e.optString("desc");
+            final double s = e.optDouble("sec", 0);
+            cv.setOnClickListener(v -> showResult(u, t, d, s, false));
+            col.addView(cv);
+        }
+    }
+
+    private void showSettings() {
+        screen = "settings";
+        LinearLayout col = page("Settings", false);
+
+        LinearLayout v1 = card();
+        v1.addView(label("Voice", 17, GOLD));
+        RadioGroup eng = new RadioGroup(this);
+        RadioButton gem = radio("Gemini — most natural Arabic recitation (recommended)");
+        RadioButton az = radio("Azure — reliable, 0.5M characters free every month");
+        eng.addView(gem);
+        eng.addView(az);
+        if (Prefs.s(this, Prefs.ENGINE).equals("azure")) az.setChecked(true); else gem.setChecked(true);
+        v1.addView(eng);
+        col.addView(v1);
+
+        LinearLayout g = card();
+        g.addView(label("Gemini", 17, GOLD));
+        g.addView(label("Needed for checking poems (copyright, tashkeel, meaning) even if you use Azure for the voice. "
+                + "Get a key at aistudio.google.com → Get API key.", 13, MUTE));
+        gap(g, 6);
+        EditText gKey = plain("Gemini API key", Prefs.s(this, Prefs.GEM_KEY));
+        g.addView(gKey);
+        gap(g, 6);
+        g.addView(label("Voice", 13, MUTE));
+        Spinner gVoice = spinner(Prefs.GEMINI_VOICES, Prefs.s(this, Prefs.GEM_VOICE));
+        g.addView(gVoice);
+        gap(g, 6);
+        g.addView(label("Recitation style (how the verses are read)", 13, MUTE));
+        EditText gStyle = plain("", Prefs.s(this, Prefs.GEM_POETRY_STYLE));
+        gStyle.setMinLines(3);
+        g.addView(gStyle);
+        gap(g, 6);
+        g.addView(label("Voice model", 13, MUTE));
+        EditText gModel = plain("", Prefs.s(this, Prefs.GEM_TTS_MODEL));
+        g.addView(gModel);
+        gap(g, 6);
+        g.addView(label("Checking model", 13, MUTE));
+        EditText gText = plain("", Prefs.s(this, Prefs.GEM_TEXT_MODEL));
+        g.addView(gText);
+        col.addView(g);
+
+        LinearLayout a = card();
+        a.addView(label("Azure (optional)", 17, GOLD));
+        a.addView(label("portal.azure.com → create a Speech resource (Free F0) → Keys and Endpoint.", 13, MUTE));
+        gap(a, 6);
+        EditText aKey = plain("Azure Speech key", Prefs.s(this, Prefs.AZ_KEY));
+        a.addView(aKey);
+        gap(a, 6);
+        EditText aReg = plain("Region (e.g. uaenorth)", Prefs.s(this, Prefs.AZ_REGION));
+        a.addView(aReg);
+        gap(a, 6);
+        Spinner aVoice = spinner(Prefs.AZURE_VOICES, Prefs.s(this, Prefs.AZ_VOICE));
+        a.addView(aVoice);
+        col.addView(a);
+
+        LinearLayout ch = card();
+        ch.addView(label("Channel", 17, GOLD));
+        EditText handle = plain("Channel handle shown on the video, e.g. @bayt_poetry", Prefs.s(this, Prefs.HANDLE));
+        ch.addView(handle);
+        gap(ch, 8);
+        ch.addView(label("Background sound (made fresh for each video — never copyrighted music)", 13, MUTE));
+        RadioGroup amb = new RadioGroup(this);
+        RadioButton aDrone = radio("Warm drone"), aWind = radio("Soft wind"), aNone = radio("Voice only");
+        amb.addView(aDrone);
+        amb.addView(aWind);
+        amb.addView(aNone);
+        String am = Prefs.s(this, Prefs.AMBIENCE);
+        if (am.equals("wind")) aWind.setChecked(true); else if (am.equals("none")) aNone.setChecked(true); else aDrone.setChecked(true);
+        ch.addView(amb);
+        col.addView(ch);
+
+        Runnable save = () -> {
+            Prefs.put(this, Prefs.ENGINE, az.isChecked() ? "azure" : "gemini");
+            Prefs.put(this, Prefs.GEM_KEY, gKey.getText().toString());
+            Prefs.put(this, Prefs.GEM_VOICE, (String) gVoice.getSelectedItem());
+            Prefs.put(this, Prefs.GEM_POETRY_STYLE, gStyle.getText().toString());
+            Prefs.put(this, Prefs.GEM_TTS_MODEL, gModel.getText().toString());
+            Prefs.put(this, Prefs.GEM_TEXT_MODEL, gText.getText().toString());
+            Prefs.put(this, Prefs.AZ_KEY, aKey.getText().toString());
+            Prefs.put(this, Prefs.AZ_REGION, aReg.getText().toString());
+            Prefs.put(this, Prefs.AZ_VOICE, (String) aVoice.getSelectedItem());
+            Prefs.put(this, Prefs.HANDLE, handle.getText().toString());
+            Prefs.put(this, Prefs.AMBIENCE, aWind.isChecked() ? "wind" : aNone.isChecked() ? "none" : "drone");
+        };
+
+        col.addView(btn("Test the voice", false, v -> {
+            save.run();
+            toast("Reciting a test verse…");
+            ex.submit(() -> {
+                try {
+                    Tts.Pcm p = Tts.speak(this, "قِفا نَبْكِ مِنْ ذِكْرى حَبيبٍ وَمَنْزِلِ", "بِسِقْطِ اللِّوى بَيْنَ الدَّخولِ فَحَوْمَلِ", true);
+                    ui.post(() -> play(p));
+                } catch (Exception e) {
+                    ui.post(() -> error(e));
+                }
+            });
+        }));
+        gap(col, 8);
+        col.addView(btn("Save", true, v -> { save.run(); toast("Saved"); showCompose(); }));
+    }
+
+    private void showBusy(String msg) {
+        screen = "progress";
+        LinearLayout col = page("Bayt", false);
+        gap(col, 40);
+        ProgressBar pb = new ProgressBar(this);
+        col.addView(pb);
+        gap(col, 16);
+        TextView t = label(msg, 15, TXT);
+        t.setGravity(Gravity.CENTER);
+        col.addView(t);
+    }
+
+    // ================================================================== helpers
+
+    private void play(Tts.Pcm p) {
+        if (player != null) { player.release(); player = null; }
+        player = new AudioTrack.Builder()
+                .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(p.rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(Math.max(2, p.s.length * 2))
+                .build();
+        player.write(p.s, 0, p.s.length);
+        player.play();
+    }
+
+    private View engineLine() {
+        String eng = Prefs.s(this, Prefs.ENGINE);
+        boolean gKey = !Prefs.s(this, Prefs.GEM_KEY).isEmpty();
+        boolean aKey = !Prefs.s(this, Prefs.AZ_KEY).isEmpty();
+        String txt;
+        int color = MUTE;
+        if (!gKey) { txt = "No Gemini key yet — open Settings (⚙) to add it."; color = AMBER; }
+        else if (eng.equals("azure") && !aKey) { txt = "Voice: Azure, but no Azure key yet — open Settings."; color = AMBER; }
+        else txt = "Voice: " + (eng.equals("azure") ? "Azure · " + Prefs.s(this, Prefs.AZ_VOICE) : "Gemini · " + Prefs.s(this, Prefs.GEM_VOICE));
+        return label(txt, 13, color);
+    }
+
+    private LinearLayout page(String title, boolean settingsButton) {
+        root.removeAllViews();
+        ScrollView sv = new ScrollView(this);
+        sv.setFillViewport(true);
+        LinearLayout outer = new LinearLayout(this);
+        outer.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(20), dp(18), dp(20), dp(32));
+        int maxW = Math.min(getResources().getDisplayMetrics().widthPixels, dp(640));
+        outer.addView(col, new LinearLayout.LayoutParams(maxW, -2));
+        sv.addView(outer);
+        root.addView(sv);
+
+        LinearLayout head = row();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        if (!title.startsWith("Bayt") || !settingsButton) {
+            if (!screen.equals("compose") && !screen.equals("progress")) {
+                TextView back = label("‹", 30, GOLD);
+                back.setPadding(0, 0, dp(14), dp(4));
+                back.setOnClickListener(v -> onBackPressed());
+                head.addView(back);
+            }
+        }
+        TextView t = label(title, 24, GOLD);
+        t.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        head.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        if (settingsButton) {
+            TextView gear = label("⚙", 26, GOLD);
+            gear.setPadding(dp(12), 0, 0, 0);
+            gear.setOnClickListener(v -> showSettings());
+            head.addView(gear);
+        }
+        col.addView(head);
+        gap(col, 12);
+        return col;
+    }
+
+    private TextView label(String s, float sp, int color) { return label(s, sp, color, null); }
+
+    private TextView label(String s, float sp, int color, Typeface tf) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(sp);
+        t.setTextColor(color);
+        t.setLineSpacing(0, 1.15f);
+        if (tf != null) t.setTypeface(tf);
+        return t;
+    }
+
+    private TextView status(int color, String s) {
+        TextView t = label("●  " + s, 14, TXT);
+        t.setPadding(0, dp(4), 0, dp(4));
+        android.text.SpannableString ss = new android.text.SpannableString(t.getText());
+        ss.setSpan(new android.text.style.ForegroundColorSpan(color), 0, 1, 0);
+        t.setText(ss);
+        return t;
+    }
+
+    private Button btn(String s, boolean primary, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTextColor(primary ? BG : GOLD);
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(14));
+        d.setColor(primary ? GOLD : CARD);
+        if (!primary) d.setStroke(dp(1), 0x55C9A45C);
+        b.setBackground(d);
+        b.setStateListAnimator(null);
+        b.setPadding(dp(14), dp(12), dp(14), dp(12));
+        b.setOnClickListener(l);
+        b.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        return b;
+    }
+
+    private EditText field(String hint, boolean rtl, int lines) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setHintTextColor(MUTE);
+        e.setTextColor(TXT);
+        e.setTextSize(rtl ? 21 : 15);
+        e.setMinLines(lines);
+        if (lines > 1) {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            e.setGravity(Gravity.TOP | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+        } else {
+            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            e.setGravity(Gravity.CENTER_VERTICAL | (rtl ? Gravity.RIGHT : Gravity.LEFT));
+        }
+        if (rtl) {
+            e.setTextDirection(View.TEXT_DIRECTION_RTL);
+            e.setTypeface(arabic);
+        }
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(12));
+        d.setColor(FIELD);
+        e.setBackground(d);
+        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        e.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        return e;
+    }
+
+    private EditText plain(String hint, String value) {
+        EditText e = field(hint, false, 1);
+        e.setText(value);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        return e;
+    }
+
+    private Spinner spinner(String[] items, String sel) {
+        Spinner s = new Spinner(this);
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, items);
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        s.setAdapter(ad);
+        int i = Arrays.asList(items).indexOf(sel);
+        if (i >= 0) s.setSelection(i);
+        return s;
+    }
+
+    private RadioButton radio(String s) {
+        RadioButton r = new RadioButton(this);
+        r.setText(s);
+        r.setTextColor(TXT);
+        r.setId(View.generateViewId());
+        return r;
+    }
+
+    private LinearLayout card() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable d = new GradientDrawable();
+        d.setCornerRadius(dp(16));
+        d.setColor(CARD);
+        l.setBackground(d);
+        l.setPadding(dp(16), dp(14), dp(16), dp(14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(12);
+        l.setLayoutParams(lp);
+        return l;
+    }
+
+    private LinearLayout row() {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        return r;
+    }
+
+    private View weight(View v) {
+        v.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        return v;
+    }
+
+    private void gap(ViewGroup g, int dp) {
+        View v = new View(this);
+        g.addView(v, new LinearLayout.LayoutParams(1, dp(dp)));
+    }
+
+    private void gapH(ViewGroup g, int dp) {
+        View v = new View(this);
+        g.addView(v, new LinearLayout.LayoutParams(dp(dp), 1));
+    }
+
+    private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
+
+    private void copy(String label, String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        cm.setPrimaryClip(ClipData.newPlainText(label, text));
+        toast(label + " copied");
+    }
+
+    private void error(Throwable e) {
+        String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+        new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Something went wrong")
+                .setMessage(msg)
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private static String date(long t) {
+        return new SimpleDateFormat("d MMM yyyy, HH:mm", Locale.US).format(new Date(t));
+    }
+}

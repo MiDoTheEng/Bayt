@@ -1,0 +1,107 @@
+package app.bayt;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/** A poem: its verses plus everything the checker adds (tashkeel, poet, meaning, captions, safety). */
+final class Poem {
+    static final class Verse {
+        String a, b;   // first and second hemistich (b may be empty)
+        Verse(String a, String b) { this.a = a == null ? "" : a.trim(); this.b = b == null ? "" : b.trim(); }
+    }
+
+    List<Verse> verses = new ArrayList<>();
+    String poet = "", era = "", hook = "", meaning = "", title = "", description = "";
+    List<String> tags = new ArrayList<>();
+    Integer deathYear;          // null = unknown
+    boolean adSafe = true;
+    String adIssue = "";
+    int tashkeelKept = 0;       // hemistichs where the AI changed a word, so we kept the original
+    boolean checked = false;
+
+    // separators people use between the two halves of a verse
+    private static final Pattern SEP = Pattern.compile(
+            "\\s*(?:\\*{1,5}|…+|\\.{3,}|\\t+|\\s{3,}|\\s[-–—|]+\\s|\\s?[-–—]{2,}\\s?)\\s*");
+
+    static List<Verse> parse(String raw) {
+        List<Verse> out = new ArrayList<>();
+        if (raw == null) return out;
+        String pending = null;
+        for (String line : raw.split("\\r?\\n")) {
+            String t = line.trim();
+            if (t.isEmpty()) continue;
+            String low = t.toLowerCase();
+            if (low.contains("http") || low.contains("www.") || low.contains(".com")) continue;
+            t = t.replaceFirst("^[\\d٠-٩]+\\s*[.\\-)\\u066B]\\s*", "");   // "1." or "١-" numbering
+            if (!hasArabic(t)) continue;
+            String[] parts = SEP.split(t);
+            List<String> ps = new ArrayList<>();
+            for (String p : parts) if (!p.trim().isEmpty()) ps.add(p.trim());
+            if (ps.size() >= 2) {
+                if (pending != null) { out.add(new Verse(pending, "")); pending = null; }
+                StringBuilder rest = new StringBuilder();
+                for (int i = 1; i < ps.size(); i++) { if (i > 1) rest.append(' '); rest.append(ps.get(i)); }
+                out.add(new Verse(ps.get(0), rest.toString()));
+            } else if (ps.size() == 1) {
+                if (pending == null) pending = ps.get(0);
+                else { out.add(new Verse(pending, ps.get(0))); pending = null; }
+            }
+        }
+        if (pending != null) out.add(new Verse(pending, ""));
+        // a short last line on its own is usually the poet's name, not a verse
+        if (out.size() > 1) {
+            Verse last = out.get(out.size() - 1);
+            if (last.b.isEmpty() && last.a.split("\\s+").length <= 3) out.remove(out.size() - 1);
+        }
+        return out;
+    }
+
+    static boolean hasArabic(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (ch >= 0x0621 && ch <= 0x064A) return true;
+        }
+        return false;
+    }
+
+    /** Letters only: no harakat, unified hamza/alef forms. Used to prove the AI kept every word. */
+    static String key(String s) {
+        if (s == null) return "";
+        s = s.replaceAll("[\\u0610-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]", "");
+        s = s.replaceAll("[إأآٱ]", "ا").replace('ى', 'ي').replace('ة', 'ه')
+             .replace('ؤ', 'و').replace('ئ', 'ي').replace("ء", "");
+        s = s.replaceAll("[^\\p{L}\\p{N}]", "");
+        return s;
+    }
+
+    String textKey() {
+        StringBuilder b = new StringBuilder();
+        for (Verse v : verses) b.append(key(v.a)).append(key(v.b));
+        return b.toString();
+    }
+
+    String id() { return Util.sha1(textKey()).substring(0, 16); }
+
+    int wordCount(String s) {
+        if (s == null || s.trim().isEmpty()) return 0;
+        return s.trim().split("\\s+").length;
+    }
+
+    String hashtagLine() {
+        StringBuilder b = new StringBuilder();
+        for (String t : tags) {
+            String x = t.trim().replace("#", "").replaceAll("\\s+", "_");
+            if (x.isEmpty()) continue;
+            if (b.length() > 0) b.append(' ');
+            b.append('#').append(x);
+        }
+        return b.toString();
+    }
+
+    String fullDescription() {
+        String d = description.trim();
+        String h = hashtagLine();
+        return h.isEmpty() ? d : d + "\n\n" + h;
+    }
+}

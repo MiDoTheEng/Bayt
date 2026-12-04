@@ -1,0 +1,75 @@
+package app.bayt;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+/** All settings live here. Defaults are chosen for the best Arabic recitation we know of. */
+final class Prefs {
+    static final String ENGINE = "engine";              // "gemini" or "azure"
+    static final String GEM_KEY = "gemKey";
+    static final String GEM_TTS_MODEL = "gemTtsModel";
+    static final String GEM_VOICE = "gemVoice";
+    static final String GEM_POETRY_STYLE = "gemPoetryStyle";
+    static final String GEM_NARRATION_STYLE = "gemNarrationStyle";
+    static final String GEM_TEXT_MODEL = "gemTextModel";
+    static final String AZ_KEY = "azKey";
+    static final String AZ_REGION = "azRegion";
+    static final String AZ_VOICE = "azVoice";
+    static final String HANDLE = "handle";
+    static final String AMBIENCE = "ambience";          // "none", "wind", "drone"
+    static final String DRAFT = "draft";
+    static final String DRAFT_POET = "draftPoet";
+    static final String HISTORY = "history";            // JSON array of made videos
+    static final String RECIPES = "recipes";            // recent look signatures, to never repeat a look
+
+    static final String DEF_GEM_TTS_MODEL = "gemini-3.8-flash-tts";
+    static final String DEF_GEM_TEXT_MODEL = "gemini-flash-latest";
+    static final String DEF_GEM_VOICE = "Charon";
+    static final String DEF_POETRY_STYLE =
+            "Classical Arabic poetry recitation in eloquent Fusha (إلقاء شعري فصيح). "
+          + "A deep, warm, dignified voice; slow and expressive, like a master reciter. "
+          + "Pronounce every haraka exactly as written, respect the meter, "
+          + "and pause naturally between the two halves of the verse.";
+    static final String DEF_NARRATION_STYLE =
+            "Calm, clear Modern Standard Arabic narration; warm and engaging, moderate pace. "
+          + "Pronounce every haraka exactly as written.";
+    static final String DEF_AZ_REGION = "uaenorth";
+    static final String DEF_AZ_VOICE = "ar-SA-HamedNeural";
+
+    static final String[] GEMINI_VOICES = {
+            "Charon", "Algenib", "Orus", "Iapetus", "Alnilam", "Rasalgethi", "Enceladus", "Fenrir",
+            "Schedar", "Sadaltager", "Umbriel", "Zubenelgenubi", "Achird", "Algieba", "Gacrux",
+            "Puck", "Kore", "Zephyr", "Leda", "Aoede", "Callirrhoe", "Autonoe", "Despina",
+            "Erinome", "Laomedeia", "Achernar", "Pulcherrima", "Sadachbia", "Vindemiatrix", "Sulafat"};
+
+    static final String[] AZURE_VOICES = {
+            "ar-SA-HamedNeural", "ar-SA-ZariyahNeural", "ar-EG-ShakirNeural", "ar-EG-SalmaNeural",
+            "ar-AE-HamdanNeural", "ar-AE-FatimaNeural", "ar-JO-TaimNeural", "ar-JO-SanaNeural",
+            "ar-SY-LaithNeural", "ar-SY-AmanyNeural"};
+
+    private Prefs() {}
+
+    static SharedPreferences p(Context c) { return c.getSharedPreferences("bayt", Context.MODE_PRIVATE); }
+
+    static String s(Context c, String k, String def) {
+        String v = p(c).getString(k, null);
+        return v == null || v.trim().isEmpty() ? def : v;
+    }
+
+    static String s(Context c, String k) {
+        switch (k) {
+            case ENGINE: return s(c, k, "gemini");
+            case GEM_TTS_MODEL: return s(c, k, DEF_GEM_TTS_MODEL);
+            case GEM_TEXT_MODEL: return s(c, k, DEF_GEM_TEXT_MODEL);
+            case GEM_VOICE: return s(c, k, DEF_GEM_VOICE);
+            case GEM_POETRY_STYLE: return s(c, k, DEF_POETRY_STYLE);
+            case GEM_NARRATION_STYLE: return s(c, k, DEF_NARRATION_STYLE);
+            case AZ_REGION: return s(c, k, DEF_AZ_REGION);
+            case AZ_VOICE: return s(c, k, DEF_AZ_VOICE);
+            case AMBIENCE: return s(c, k, "drone");
+            default: return s(c, k, "");
+        }
+    }
+
+    static void put(Context c, String k, String v) { p(c).edit().putString(k, v == null ? "" : v.trim()).apply(); }
+}

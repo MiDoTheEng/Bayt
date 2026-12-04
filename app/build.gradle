@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'app.bayt'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "app.bayt.poetry"
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+
+    signingConfigs {
+        release {
+            storeFile file('bayt.keystore')
+            storePassword 'bayt12345'
+            keyAlias 'bayt'
+            keyPassword 'bayt12345'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            signingConfig signingConfigs.release   // same key every build, so updates install over the old app
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    androidResources { noCompress 'ttf' }
+
+    lint { checkReleaseBuilds false; abortOnError false }
+
+    dependenciesInfo { includeInApk false; includeInBundle false }
+}
