@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
 
     // review fields
     private final List<EditText[]> verseFields = new ArrayList<>();
-    private EditText hookF, meaningF, titleF, descF, tagsF;
+    private EditText meaningF, titleF, descF, tagsF;
     private CheckBox confirmPd;
 
     @Override
@@ -110,6 +110,7 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (screen.equals("progress")) return;
         if (screen.equals("compose")) super.onBackPressed();
+        else if (screen.equals("result-history")) showLibrary();
         else if (screen.equals("settings") || screen.equals("library") || screen.equals("review")) showCompose();
         else showCompose();
     }
@@ -160,7 +161,7 @@ public class MainActivity extends Activity {
         }));
         gap(col, 10);
         LinearLayout row = row();
-        row.addView(weight(btn("My videos", false, v -> showLibrary())));
+        row.addView(weight(btn("History", false, v -> showLibrary())));
         gapH(row, 10);
         row.addView(weight(btn("Clear", false, v -> {
             Prefs.put(this, Prefs.DRAFT, "");
@@ -216,7 +217,7 @@ public class MainActivity extends Activity {
             safe.addView(status(AMBER, "You've made " + today + " different Shorts today. 1–2 a day keeps the channel looking hand-made, not mass-produced."));
         if (poem.tashkeelKept > 0)
             safe.addView(status(AMBER, "In " + poem.tashkeelKept + " place(s) the AI tried to change a word, so your original text was kept there. Add the harakat yourself if you can."));
-        safe.addView(status(GREEN, "Originality: every Short gets your spoken intro + meaning, a new look and new background sound."));
+        safe.addView(status(GREEN, "Originality: every Short ends with the spoken meaning, and gets a new look and new background sound."));
         if (poem.deathYear == null) {
             confirmPd = new CheckBox(this);
             confirmPd.setText("I'm sure this poet died more than 70 years ago");
@@ -257,11 +258,6 @@ public class MainActivity extends Activity {
         LinearLayout sp = card();
         sp.addView(label("Poet", 13, MUTE));
         sp.addView(label(poem.poet.isEmpty() ? "(unknown)" : poem.poet + (poem.era.isEmpty() ? "" : "  ·  " + poem.era), 18, TXT, arabic));
-        gap(sp, 10);
-        sp.addView(label("Spoken intro (optional)", 13, MUTE));
-        hookF = field("مقدمة قصيرة تُقال في البداية", true, 2);
-        hookF.setText(poem.hook);
-        sp.addView(hookF);
         gap(sp, 10);
         sp.addView(label("Meaning — spoken and shown. This is what makes each Short original (required).", 13, MUTE));
         meaningF = field("شرح المعنى", true, 3);
@@ -314,7 +310,6 @@ public class MainActivity extends Activity {
             keep.add(v);
         }
         poem.verses = keep;
-        if (hookF != null) poem.hook = hookF.getText().toString().trim();
         if (meaningF != null) poem.meaning = meaningF.getText().toString().trim();
         if (titleF != null) poem.title = titleF.getText().toString().trim();
         if (descF != null) poem.description = descF.getText().toString().trim();
@@ -360,7 +355,7 @@ public class MainActivity extends Activity {
         ex.submit(() -> {
             try {
                 Generator.Result r = g.run();
-                ui.post(() -> { done(); showResult(r.uri, r.title, r.description, r.seconds, true); });
+                ui.post(() -> { done(); showResult(r.uri, r.title, r.description, r.seconds, false); });
             } catch (InterruptedException e) {
                 ui.post(() -> { done(); toast("Cancelled."); showReview(); });
             } catch (Throwable e) {
@@ -374,78 +369,183 @@ public class MainActivity extends Activity {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
-    private void showResult(Uri uri, String title, String desc, double sec, boolean fresh) {
-        screen = "result";
-        LinearLayout col = page("Your Short", false);
+    private void showResult(Uri uri, String title, String desc, double sec, boolean fromHistory) {
+        screen = fromHistory ? "result-history" : "result";
+        LinearLayout col = page(fromHistory ? "Saved Short" : "Your Short", false);
         FrameLayout box = new FrameLayout(this);
         VideoView vv = new VideoView(this);
         box.addView(vv, new FrameLayout.LayoutParams(-1, -1));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(243), dp(432));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(box, lp);
-        vv.setVideoURI(uri);
-        vv.setOnPreparedListener(mp -> { mp.setLooping(true); vv.start(); });
-        vv.setOnErrorListener((mp, w, e) -> { toast("Preview can't play here — the file is saved in Movies/Bayt."); return true; });
+        boolean exists = videoExists(uri);
+        if (exists) {
+            vv.setVideoURI(uri);
+            vv.setOnPreparedListener(mp -> { mp.setLooping(true); vv.start(); });
+            vv.setOnErrorListener((mp, w, e) -> { toast("Preview can't play here — the file is in Movies/Bayt."); return true; });
+        }
         gap(col, 10);
-        TextView info = label("Saved to Movies/Bayt  ·  " + (int) Math.round(sec) + " seconds", 13, MUTE);
+        TextView info = label(exists ? "Saved in Movies/Bayt  ·  " + (int) Math.round(sec) + " seconds"
+                : "The video file was deleted from the tablet — use “Make it again” below.", 13, exists ? MUTE : AMBER);
         info.setGravity(Gravity.CENTER);
         col.addView(info);
         gap(col, 14);
 
-        col.addView(btn("Share / upload", true, v -> {
-            Intent s = new Intent(Intent.ACTION_SEND);
-            s.setType("video/mp4");
-            s.putExtra(Intent.EXTRA_STREAM, uri);
-            s.putExtra(Intent.EXTRA_TITLE, title);
-            s.putExtra(Intent.EXTRA_SUBJECT, title);
-            s.putExtra(Intent.EXTRA_TEXT, desc);
-            s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(s, "Upload your Short"));
-        }));
-        gap(col, 8);
+        if (exists) {
+            col.addView(btn("Share video", true, v -> shareVideo(uri, title, desc)));
+            gap(col, 8);
+        }
         LinearLayout r1 = row();
         r1.addView(weight(btn("Copy title", false, v -> copy("Title", title))));
         gapH(r1, 8);
         r1.addView(weight(btn("Copy description", false, v -> copy("Description", desc))));
         col.addView(r1);
         gap(col, 8);
-        if (fresh && poem != null) {
-            col.addView(btn("Another look (same voice, free)", false, v -> startGenerate()));
+        col.addView(btn("Share title + description to an app", false, v -> shareText(title, desc)));
+        gap(col, 8);
+
+        LinearLayout cap = card();
+        cap.addView(label("Title", 13, MUTE));
+        cap.addView(label(title, 18, TXT, arabic));
+        gap(cap, 8);
+        cap.addView(label("Description", 13, MUTE));
+        TextView d = label(desc, 16, TXT, arabic);
+        d.setTextIsSelectable(true);
+        cap.addView(d);
+        col.addView(cap);
+
+        if (poem != null && poem.checked && !poem.verses.isEmpty()) {
+            col.addView(btn(fromHistory ? "Make it again (new look)" : "Another look (same voice, free)", false, v -> startGenerate()));
             gap(col, 8);
+            if (fromHistory) {
+                col.addView(btn("Edit the poem and captions", false, v -> showReview()));
+                gap(col, 8);
+            }
         }
+        col.addView(btn("History", false, v -> showLibrary()));
+        gap(col, 8);
         col.addView(btn("New poem", false, v -> {
             poem = null;
             Prefs.put(this, Prefs.DRAFT, "");
             Prefs.put(this, Prefs.DRAFT_POET, "");
             showCompose();
         }));
-        gap(col, 14);
-        LinearLayout tips = card();
-        tips.addView(label("Before you upload", 15, GOLD));
-        tips.addView(label("• Use the title and description as they are. Don't add unrelated or trending hashtags.\n"
-                + "• Upload one version of each poem only.\n"
-                + "• Post 1–2 Shorts a day, at steady times, not in bursts.\n"
-                + "• Reply to comments about the poem; it builds a real audience.", 14, TXT));
-        col.addView(tips);
+        if (!fromHistory) {
+            gap(col, 14);
+            LinearLayout tips = card();
+            tips.addView(label("Before you upload", 15, GOLD));
+            tips.addView(label("• Use the title and description as they are. Don't add unrelated or trending hashtags.\n"
+                    + "• Upload one version of each poem only.\n"
+                    + "• Post 1–2 Shorts a day, at steady times, not in bursts.\n"
+                    + "• Reply to comments about the poem; it builds a real audience.", 14, TXT));
+            col.addView(tips);
+        }
     }
 
     private void showLibrary() {
         screen = "library";
-        LinearLayout col = page("My videos", false);
+        LinearLayout col = page("History", false);
         JSONArray h = Generator.history(this);
-        if (h.length() == 0) col.addView(label("No videos yet.", 15, MUTE));
+        if (h.length() == 0) col.addView(label("No videos yet. Every Short you make is kept here with its title and description.", 15, MUTE));
         for (int i = h.length() - 1; i >= 0; i--) {
             JSONObject e = h.optJSONObject(i);
             if (e == null) continue;
-            LinearLayout cv = card();
-            cv.addView(label(e.optString("title", "(no title)"), 17, TXT, arabic));
-            cv.addView(label(date(e.optLong("t")) + "  ·  " + e.optString("poet", ""), 13, MUTE));
+            final long when = e.optLong("t");
             final Uri u = Uri.parse(e.optString("uri"));
             final String t = e.optString("title"), d = e.optString("desc");
-            final double s = e.optDouble("sec", 0);
-            cv.setOnClickListener(v -> showResult(u, t, d, s, false));
+            final double sec = e.optDouble("sec", 0);
+            final JSONObject pj = e.optJSONObject("poem");
+
+            LinearLayout cv = card();
+            LinearLayout top = row();
+            ImageView thumb = new ImageView(this);
+            thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable tb = new GradientDrawable();
+            tb.setCornerRadius(dp(10));
+            tb.setColor(FIELD);
+            thumb.setBackground(tb);
+            thumb.setClipToOutline(true);
+            top.addView(thumb, new LinearLayout.LayoutParams(dp(72), dp(128)));
+            gapH(top, 12);
+            LinearLayout txt = new LinearLayout(this);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            txt.addView(label(t.isEmpty() ? "(no title)" : t, 17, TXT, arabic));
+            txt.addView(label(date(when) + (e.optString("poet").isEmpty() ? "" : "  ·  " + e.optString("poet")), 13, MUTE));
+            TextView dd = label(d, 14, MUTE, arabic);
+            dd.setMaxLines(3);
+            dd.setEllipsize(TextUtils.TruncateAt.END);
+            txt.addView(dd);
+            top.addView(txt, new LinearLayout.LayoutParams(0, -2, 1));
+            cv.addView(top);
+            gap(cv, 10);
+
+            LinearLayout b1 = row();
+            b1.addView(weight(small("Open", v -> {
+                poem = pj == null ? null : Poem.fromJson(pj);
+                showResult(u, t, d, sec, true);
+            })));
+            gapH(b1, 6);
+            b1.addView(weight(small("Share video", v -> {
+                if (videoExists(u)) shareVideo(u, t, d); else toast("That video file was deleted — open it and choose “Make it again”.");
+            })));
+            gapH(b1, 6);
+            b1.addView(weight(small("Share text", v -> shareText(t, d))));
+            gapH(b1, 6);
+            b1.addView(weight(small("Remove", v -> new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                    .setTitle("Remove from history?")
+                    .setMessage("The video stays in Movies/Bayt unless you also delete it.")
+                    .setPositiveButton("Remove", (x, y) -> { Generator.removeHistory(this, when); showLibrary(); })
+                    .setNeutralButton("Remove + delete video", (x, y) -> {
+                        try { getContentResolver().delete(u, null, null); } catch (Exception ignored) { }
+                        Generator.removeHistory(this, when);
+                        showLibrary();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show())));
+            cv.addView(b1);
             col.addView(cv);
+
+            ex.submit(() -> {
+                try {
+                    Bitmap bm = getContentResolver().loadThumbnail(u, new android.util.Size(216, 384), null);
+                    ui.post(() -> thumb.setImageBitmap(bm));
+                } catch (Exception ignored) { }
+            });
         }
+    }
+
+    private boolean videoExists(Uri u) {
+        try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.MediaStore.MediaColumns._ID}, null, null, null)) {
+            return c != null && c.moveToFirst();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void shareVideo(Uri uri, String title, String desc) {
+        Intent s = new Intent(Intent.ACTION_SEND);
+        s.setType("video/mp4");
+        s.putExtra(Intent.EXTRA_STREAM, uri);
+        s.putExtra(Intent.EXTRA_TITLE, title);
+        s.putExtra(Intent.EXTRA_SUBJECT, title);
+        s.putExtra(Intent.EXTRA_TEXT, desc);
+        s.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivity(Intent.createChooser(s, "Share the Short"));
+    }
+
+    private void shareText(String title, String desc) {
+        Intent s = new Intent(Intent.ACTION_SEND);
+        s.setType("text/plain");
+        s.putExtra(Intent.EXTRA_SUBJECT, title);
+        s.putExtra(Intent.EXTRA_TEXT, title + "\n\n" + desc);
+        startActivity(Intent.createChooser(s, "Share title and description"));
+    }
+
+    private Button small(String s, View.OnClickListener l) {
+        Button b = btn(s, false, l);
+        b.setTextSize(13);
+        b.setPadding(dp(4), dp(8), dp(4), dp(8));
+        return b;
     }
 
     private void showSettings() {

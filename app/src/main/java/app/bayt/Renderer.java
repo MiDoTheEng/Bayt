@@ -233,9 +233,10 @@ final class Renderer {
         c.drawRect(0, 0, W, H, grain);
 
         drawHeader(c, t);
-        for (Timeline.Seg s : tl.segs) {
+        for (int si = 0; si < tl.segs.size(); si++) {
+            Timeline.Seg s = tl.segs.get(si);
             if (t < s.showStart || t > s.showEnd + 0.4) continue;
-            float in = Util.ease((t - s.showStart) / 0.45);
+            float in = si == 0 ? 1f : Util.ease((t - s.showStart) / 0.45);   // first verse is there on frame one
             float out = 1f - Util.ease((t - s.showEnd) / 0.38);
             float alpha = Math.min(in, out);
             if (alpha <= 0.001f) continue;
@@ -465,8 +466,7 @@ final class Renderer {
 
     private void drawHeader(Canvas c, double t) {
         if (poem.poet.isEmpty()) return;
-        float a = Util.ease((t - 0.1) / 0.6);
-        if (a <= 0) return;
+        float a = 1f;
         StaticLayout name = layout(poem.poet, verseTf, 50 * fontScale, rc.accent, MAX_W, 1.1f);
         float top = H * 0.155f;
         drawText(c, name, top, a, 1f, Recipe.A_FADE);

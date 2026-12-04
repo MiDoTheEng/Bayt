@@ -79,7 +79,7 @@ final class Generator {
         Recipe rc = Recipe.random(c, fonts);
         Random r = new Random(rc.seed);
         Timeline tl = new Timeline();
-        double t = 0.35;
+        double t = 0.15;   // poetry from the first second
         int verseIdx = 0;
         for (int i = 0; i < clips.size(); i++) {
             float[] x = clips.get(i);
@@ -235,12 +235,22 @@ final class Generator {
                     .put("title", r.title)
                     .put("desc", r.description)
                     .put("sec", r.seconds)
-                    .put("poet", p.poet);
+                    .put("poet", p.poet)
+                    .put("poem", p.toJson());
             h.put(e);
             JSONArray trimmed = new JSONArray();
             for (int i = Math.max(0, h.length() - 500); i < h.length(); i++) trimmed.put(h.get(i));
             Prefs.put(c, Prefs.HISTORY, trimmed.toString());
         } catch (Exception ignored) { }
+    }
+
+    static void removeHistory(Context c, long t) {
+        JSONArray h = history(c), out = new JSONArray();
+        for (int i = 0; i < h.length(); i++) {
+            JSONObject e = h.optJSONObject(i);
+            if (e != null && e.optLong("t") != t) out.put(e);
+        }
+        Prefs.put(c, Prefs.HISTORY, out.toString());
     }
 
     /** Most recent time this poem was made, or 0. */

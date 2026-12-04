@@ -99,6 +99,42 @@ final class Poem {
         return b.toString();
     }
 
+    org.json.JSONObject toJson() {
+        try {
+            org.json.JSONObject j = new org.json.JSONObject();
+            org.json.JSONArray vs = new org.json.JSONArray();
+            for (Verse v : verses) vs.put(new org.json.JSONArray().put(v.a).put(v.b));
+            j.put("verses", vs).put("poet", poet).put("era", era).put("meaning", meaning)
+             .put("title", title).put("description", description)
+             .put("tags", new org.json.JSONArray(tags)).put("adSafe", adSafe).put("adIssue", adIssue);
+            if (deathYear != null) j.put("deathYear", deathYear.intValue());
+            return j;
+        } catch (Exception e) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    static Poem fromJson(org.json.JSONObject j) {
+        Poem p = new Poem();
+        org.json.JSONArray vs = j.optJSONArray("verses");
+        if (vs != null) for (int i = 0; i < vs.length(); i++) {
+            org.json.JSONArray v = vs.optJSONArray(i);
+            if (v != null) p.verses.add(new Verse(v.optString(0, ""), v.optString(1, "")));
+        }
+        p.poet = j.optString("poet", "");
+        p.era = j.optString("era", "");
+        p.meaning = j.optString("meaning", "");
+        p.title = j.optString("title", "");
+        p.description = j.optString("description", "");
+        org.json.JSONArray t = j.optJSONArray("tags");
+        if (t != null) for (int i = 0; i < t.length(); i++) p.tags.add(t.optString(i));
+        p.adSafe = j.optBoolean("adSafe", true);
+        p.adIssue = j.optString("adIssue", "");
+        if (j.has("deathYear")) p.deathYear = j.optInt("deathYear");
+        p.checked = true;
+        return p;
+    }
+
     String fullDescription() {
         String d = description.trim();
         String h = hashtagLine();

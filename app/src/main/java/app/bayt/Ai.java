@@ -38,9 +38,6 @@ final class Ai {
           + "\"poet\": the poet's well-known Arabic name, or \"\" if you are not sure who wrote these verses.\n"
           + "\"poet_death_year_ce\": the year (CE, integer) the poet died; 9999 if the poet is alive; null if unknown or unsure.\n"
           + "\"era\": the literary era in Arabic, e.g. العصر الجاهلي، العصر العباسي، العصر الأندلسي، العصر الحديث; \"\" if unsure.\n"
-          + "\"hook\": one spoken opening sentence in eloquent Modern Standard Arabic, at most 12 words, fully diacritized, "
-          + "that names the poet and the theme so the viewer keeps watching. State only facts you are certain of; "
-          + "never invent stories, occasions or quotes.\n"
           + "\"meaning\": a clear explanation of the verses in simple Modern Standard Arabic, 15 to 40 words, fully diacritized, "
           + "written to be spoken aloud. Explain the idea and the imagery; do not just repeat the words. No invented facts.\n"
           + "\"title\": a YouTube Shorts title in Arabic, at most 60 characters, accurate and not clickbait.\n"
@@ -110,7 +107,7 @@ final class Ai {
             try { p.deathYear = Integer.parseInt(((String) dy).replaceAll("[^0-9]", "")); } catch (Exception ignored) { }
         }
         p.era = clean(j.optString("era", ""));
-        p.hook = clean(j.optString("hook", ""));
+        p.hook = "";   // no intro: the video starts with the poetry
         p.meaning = clean(j.optString("meaning", ""));
         p.title = clean(j.optString("title", ""));
         if (p.title.length() > 100) p.title = p.title.substring(0, 100);
