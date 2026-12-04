@@ -866,8 +866,27 @@ public class MainActivity extends Activity {
 
     private void error(Throwable e) {
         String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+        String title = "Something went wrong";
+        if (e instanceof Net.HttpError) {
+            int code = ((Net.HttpError) e).code;
+            if (code == 503 || code == 500 || code == 502 || code == 504) {
+                title = "Google's AI is busy right now";
+                msg = "This isn't a problem with your poem or your key — Google's servers are overloaded for a moment. "
+                    + "Bayt already retried several times and tried other models. Wait a minute or two, then press the button again.";
+            } else if (code == 429) {
+                title = "Usage limit reached";
+                msg = "Your Gemini key has hit its limit for now (too many requests, or the free quota is used up). "
+                    + "Wait a few minutes and try again, or check your usage at aistudio.google.com.";
+            } else if (code == 401 || code == 403) {
+                title = "Key not accepted";
+                msg = "The API key was refused. Open Settings and paste the key again.\n\n(" + msg + ")";
+            }
+        } else if (e instanceof java.net.UnknownHostException) {
+            title = "No internet";
+            msg = "The tablet couldn't reach the internet. Check Wi-Fi and try again.";
+        }
         new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                .setTitle("Something went wrong")
+                .setTitle(title)
                 .setMessage(msg)
                 .setPositiveButton("OK", null)
                 .show();

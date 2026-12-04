@@ -14,7 +14,33 @@ import java.util.Map;
 final class Net {
     private Net() {}
 
+    static final class HttpError extends IOException {
+        final int code;
+        HttpError(int code, String msg) { super(msg); this.code = code; }
+    }
+
+    static boolean busy(Exception e) {
+        if (e instanceof HttpError) {
+            int c = ((HttpError) e).code;
+            return c == 429 || c == 500 || c == 502 || c == 503 || c == 504;
+        }
+        return e instanceof java.net.SocketTimeoutException;
+    }
+
+    /** Retries automatically when the server is busy (503 / 429 / 5xx / timeout): waits 2, 5, then 10 seconds. */
     static byte[] post(String url, Map<String, String> headers, byte[] body) throws IOException {
+        long[] waits = {2000, 5000, 10000};
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return postOnce(url, headers, body);
+            } catch (IOException e) {
+                if (!busy(e) || attempt >= waits.length) throw e;
+                try { Thread.sleep(waits[attempt]); } catch (InterruptedException ie) { throw e; }
+            }
+        }
+    }
+
+    private static byte[] postOnce(String url, Map<String, String> headers, byte[] body) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(30000);
         c.setReadTimeout(240000);
@@ -35,7 +61,7 @@ final class Net {
             } catch (Exception ignored) { }
             if (msg.length() > 400) msg = msg.substring(0, 400);
             if (msg.trim().isEmpty()) msg = "(no details)";
-            throw new IOException("HTTP " + code + ": " + msg);
+            throw new HttpError(code, "HTTP " + code + ": " + msg);
         }
         return data;
     }

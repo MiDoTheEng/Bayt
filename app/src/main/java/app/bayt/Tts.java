@@ -31,6 +31,8 @@ final class Tts {
         Pcm(short[] s, int rate) { this.s = s; this.rate = rate; }
     }
 
+    static final String LITE_TTS = "gemini-3.8-flash-lite-tts";
+
     private Tts() {}
 
     /** @param poetry true for verses (recitation style), false for intro/meaning (narration style) */
@@ -79,8 +81,17 @@ final class Tts {
         Map<String, String> h = new HashMap<>();
         h.put("Content-Type", "application/json; charset=utf-8");
         h.put("x-goog-api-key", key);
-        byte[] resp = Net.post("https://generativelanguage.googleapis.com/v1beta/interactions", h,
-                body.toString().getBytes(StandardCharsets.UTF_8));
+        byte[] resp;
+        try {
+            resp = Net.post("https://generativelanguage.googleapis.com/v1beta/interactions", h,
+                    body.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (Net.HttpError e) {
+            // main voice model overloaded even after retries: use the lighter model with the same voice
+            if (!Net.busy(e) || body.optString("model").equals(LITE_TTS)) throw e;
+            body.put("model", LITE_TTS);
+            resp = Net.post("https://generativelanguage.googleapis.com/v1beta/interactions", h,
+                    body.toString().getBytes(StandardCharsets.UTF_8));
+        }
         JSONObject root = new JSONObject(new String(resp, StandardCharsets.UTF_8));
 
         List<String[]> found = new ArrayList<>();   // {base64, mime}

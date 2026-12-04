@@ -60,8 +60,25 @@ final class Ai {
         Map<String, String> h = new HashMap<>();
         h.put("Content-Type", "application/json; charset=utf-8");
         h.put("x-goog-api-key", key);
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
-        String resp = new String(Net.post(url, h, req.toString().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
+        // if the chosen model is overloaded, fall back to other Gemini models
+        java.util.LinkedHashSet<String> models = new java.util.LinkedHashSet<>();
+        models.add(model);
+        models.add("gemini-flash-latest");
+        models.add("gemini-flash-lite-latest");
+        models.add("gemini-pro-latest");
+        String resp = null;
+        Exception last = null;
+        for (String m : models) {
+            String url = "https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent";
+            try {
+                resp = new String(Net.post(url, h, req.toString().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
+                break;
+            } catch (Net.HttpError e) {
+                last = e;
+                if (!(Net.busy(e) || e.code == 404)) throw e;
+            }
+        }
+        if (resp == null) throw last;
 
         JSONObject r = new JSONObject(resp);
         JSONArray cands = r.optJSONArray("candidates");
