@@ -132,7 +132,7 @@ final class Tts {
         String region = Prefs.s(c, Prefs.AZ_REGION).toLowerCase().replaceAll("\\s+", "");
         String voice = Prefs.s(c, Prefs.AZ_VOICE);
         String lang = voice.length() >= 5 ? voice.substring(0, 5) : "ar-SA";
-        String rate = poetry ? "-18%" : "-6%";
+        String rate = poetry ? "-8%" : "-4%";
         StringBuilder ssml = new StringBuilder();
         ssml.append("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='").append(lang).append("'>")
             .append("<voice name='").append(voice).append("'>")

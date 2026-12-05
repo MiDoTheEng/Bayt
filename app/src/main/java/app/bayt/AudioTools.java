@@ -67,6 +67,48 @@ final class AudioTools {
         return Arrays.copyOfRange(x, start, end);
     }
 
+    /**
+     * Changes speed without changing the voice's pitch (WSOLA time-stretch).
+     * @param speed 1.0 = unchanged, 1.15 = 15% faster
+     */
+    static float[] stretch(float[] in, float speed) {
+        if (Math.abs(speed - 1f) < 0.01f || in.length < SR / 2) return in;
+        final int N = 1764, HS = N / 2, DELTA = 441;   // 40 ms frames, 20 ms hop, ±10 ms search
+        float[] win = new float[N];
+        for (int i = 0; i < N; i++) win[i] = (float) (0.5 - 0.5 * Math.cos(2 * Math.PI * i / N));
+        int outLen = (int) (in.length / speed);
+        float[] out = new float[outLen + N];
+        float[] norm = new float[outLen + N];
+        int prev = 0;
+        for (int k = 0; ; k++) {
+            int os = k * HS;
+            if (os >= outLen) break;
+            int nominal = (int) Math.round(k * HS * (double) speed);
+            if (nominal + N >= in.length) break;
+            int chosen = nominal;
+            if (k > 0) {
+                int nat = prev + HS;   // where the previous frame would naturally continue
+                if (nat + N < in.length) {
+                    double best = -Double.MAX_VALUE;
+                    int lo = Math.max(0, nominal - DELTA), hi = Math.min(in.length - N - 1, nominal + DELTA);
+                    for (int d = lo; d <= hi; d += 2) {
+                        double cc = 0;
+                        for (int i = 0; i < N; i += 4) cc += in[d + i] * in[nat + i];
+                        if (cc > best) { best = cc; chosen = d; }
+                    }
+                }
+            }
+            for (int i = 0; i < N && os + i < out.length; i++) {
+                out[os + i] += in[chosen + i] * win[i];
+                norm[os + i] += win[i];
+            }
+            prev = chosen;
+        }
+        float[] res = new float[outLen];
+        for (int i = 0; i < outLen; i++) res[i] = norm[i] > 1e-3f ? out[i] / norm[i] : 0f;
+        return res;
+    }
+
     /** Same loudness for every clip, so the intro, verses and meaning sound like one recording. */
     static void normalize(float[] x) {
         double s = 0;

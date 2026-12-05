@@ -561,6 +561,16 @@ public class MainActivity extends Activity {
         eng.addView(az);
         if (Prefs.s(this, Prefs.ENGINE).equals("azure")) az.setChecked(true); else gem.setChecked(true);
         v1.addView(eng);
+        gap(v1, 10);
+        v1.addView(label("Recitation speed", 13, MUTE));
+        final String[] speeds = {"1.0", "1.1", "1.15", "1.2", "1.25", "1.3"};
+        final String[] speedNames = {"Normal (as recorded)", "A little faster (1.1×)", "Faster (1.15×) — recommended",
+                "Brisk (1.2×)", "Quick (1.25×)", "Very quick (1.3×)"};
+        Spinner speed = spinner(speedNames, "");
+        int si = Arrays.asList(speeds).indexOf(Prefs.s(this, Prefs.SPEED));
+        speed.setSelection(si >= 0 ? si : 2);
+        v1.addView(speed);
+        v1.addView(label("The voice keeps its natural pitch. Changing speed is free — saved recordings are reused.", 12, MUTE));
         col.addView(v1);
 
         LinearLayout g = card();
@@ -574,7 +584,7 @@ public class MainActivity extends Activity {
         g.addView(label("Voice", 13, MUTE));
         Spinner gVoice = spinner(Prefs.GEMINI_VOICES, Prefs.s(this, Prefs.GEM_VOICE));
         g.addView(gVoice);
-        gap(g, 6);
+
         g.addView(label("Recitation style (how the verses are read)", 13, MUTE));
         EditText gStyle = plain("", Prefs.s(this, Prefs.GEM_POETRY_STYLE));
         gStyle.setMinLines(3);
@@ -621,6 +631,7 @@ public class MainActivity extends Activity {
 
         Runnable save = () -> {
             Prefs.put(this, Prefs.ENGINE, az.isChecked() ? "azure" : "gemini");
+            Prefs.put(this, Prefs.SPEED, speeds[Math.max(0, speed.getSelectedItemPosition())]);
             Prefs.put(this, Prefs.GEM_KEY, gKey.getText().toString());
             Prefs.put(this, Prefs.GEM_VOICE, (String) gVoice.getSelectedItem());
             Prefs.put(this, Prefs.GEM_POETRY_STYLE, gStyle.getText().toString());
@@ -638,7 +649,11 @@ public class MainActivity extends Activity {
             toast("Reciting a test verse…");
             ex.submit(() -> {
                 try {
-                    Tts.Pcm p = Tts.speak(this, "قِفا نَبْكِ مِنْ ذِكْرى حَبيبٍ وَمَنْزِلِ", "بِسِقْطِ اللِّوى بَيْنَ الدَّخولِ فَحَوْمَلِ", true);
+                    Tts.Pcm raw = Tts.speak(this, "قِفا نَبْكِ مِنْ ذِكْرى حَبيبٍ وَمَنْزِلِ", "بِسِقْطِ اللِّوى بَيْنَ الدَّخولِ فَحَوْمَلِ", true);
+                    float[] f = AudioTools.stretch(AudioTools.trim(AudioTools.toFloat(raw)), Prefs.speed(this));
+                    short[] sh = new short[f.length];
+                    for (int i = 0; i < f.length; i++) sh[i] = (short) Math.max(-32767, Math.min(32767, f[i] * 32767));
+                    Tts.Pcm p = new Tts.Pcm(sh, AudioTools.SR);
                     ui.post(() -> play(p));
                 } catch (Exception e) {
                     ui.post(() -> error(e));

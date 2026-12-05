@@ -24,7 +24,11 @@ final class Net {
             int c = ((HttpError) e).code;
             return c == 429 || c == 500 || c == 502 || c == 503 || c == 504;
         }
-        return e instanceof java.net.SocketTimeoutException;
+        // dropped or reset connections (network switch, app paused) are worth another try too
+        return e instanceof java.net.SocketTimeoutException || e instanceof java.net.SocketException
+            || e instanceof java.io.EOFException || e instanceof javax.net.ssl.SSLException
+            || (e != null && !(e instanceof HttpError) && !(e instanceof java.net.UnknownHostException)
+                && String.valueOf(e.getMessage()).toLowerCase().matches(".*(reset|abort|closed|unexpected end|broken pipe).*"));
     }
 
     /** Retries automatically when the server is busy (503 / 429 / 5xx / timeout): waits 2, 5, then 10 seconds. */

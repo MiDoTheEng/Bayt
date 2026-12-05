@@ -27,9 +27,17 @@ final class Prefs {
     static final String DEF_GEM_VOICE = "Charon";
     static final String DEF_POETRY_STYLE =
             "Classical Arabic poetry recitation in eloquent Fusha (إلقاء شعري فصيح). "
+          + "A deep, warm, dignified voice; expressive, with a natural flowing pace (not slow, not rushed), like a master reciter. "
+          + "Pronounce every haraka exactly as written, respect the meter, "
+          + "and pause naturally between the two halves of the verse.";
+    /** The first version's style asked for a slow reading; users who kept it get the new default. */
+    static final String OLD_POETRY_STYLE =
+            "Classical Arabic poetry recitation in eloquent Fusha (إلقاء شعري فصيح). "
           + "A deep, warm, dignified voice; slow and expressive, like a master reciter. "
           + "Pronounce every haraka exactly as written, respect the meter, "
           + "and pause naturally between the two halves of the verse.";
+    static final String SPEED = "speed";                // recitation speed, e.g. "1.15"
+
     static final String DEF_NARRATION_STYLE =
             "Calm, clear Modern Standard Arabic narration; warm and engaging, moderate pace. "
           + "Pronounce every haraka exactly as written.";
@@ -62,13 +70,21 @@ final class Prefs {
             case GEM_TTS_MODEL: return s(c, k, DEF_GEM_TTS_MODEL);
             case GEM_TEXT_MODEL: return s(c, k, DEF_GEM_TEXT_MODEL);
             case GEM_VOICE: return s(c, k, DEF_GEM_VOICE);
-            case GEM_POETRY_STYLE: return s(c, k, DEF_POETRY_STYLE);
+            case GEM_POETRY_STYLE: {
+                String v = s(c, k, DEF_POETRY_STYLE);
+                return v.equals(OLD_POETRY_STYLE) ? DEF_POETRY_STYLE : v;
+            }
+            case SPEED: return s(c, k, "1.15");
             case GEM_NARRATION_STYLE: return s(c, k, DEF_NARRATION_STYLE);
             case AZ_REGION: return s(c, k, DEF_AZ_REGION);
             case AZ_VOICE: return s(c, k, DEF_AZ_VOICE);
             case AMBIENCE: return s(c, k, "drone");
             default: return s(c, k, "");
         }
+    }
+
+    static float speed(Context c) {
+        try { return Math.max(0.8f, Math.min(1.5f, Float.parseFloat(s(c, SPEED)))); } catch (Exception e) { return 1.15f; }
     }
 
     static void put(Context c, String k, String v) { p(c).edit().putString(k, v == null ? "" : v.trim()).apply(); }

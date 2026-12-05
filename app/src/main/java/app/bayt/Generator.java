@@ -66,12 +66,12 @@ final class Generator {
             checkCancel();
             status("Reciting verse " + (i + 1) + " of " + poem.verses.size() + "…", 0.02f + 0.3f * done++ / steps);
             Poem.Verse v = poem.verses.get(i);
-            clips.add(clip(Tts.speak(c, v.a, v.b, true)));
+            clips.add(AudioTools.stretch(clip(Tts.speak(c, v.a, v.b, true)), Prefs.speed(c)));
             types.add(Timeline.VERSE);
         }
         checkCancel();
         status("Recording the meaning…", 0.02f + 0.3f * done / steps);
-        clips.add(clip(Tts.speak(c, poem.meaning, "", false)));
+        clips.add(AudioTools.stretch(clip(Tts.speak(c, poem.meaning, "", false)), Math.min(Prefs.speed(c), 1.08f)));
         types.add(Timeline.MEANING);
 
         // ---- 2. look + timeline
