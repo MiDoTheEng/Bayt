@@ -53,6 +53,7 @@ final class Generator {
     }
 
     Result run() throws Exception {
+        if (poem.tafsir) return runTafsir();
         if (poem.isQuran()) return runQuran();
         // ---- 1. voice
         List<float[]> clips = new ArrayList<>();
@@ -188,31 +189,54 @@ final class Generator {
 
     /** Quran: Al-Minshawi's own recitation, never sped up, no background sound. */
     private Result runQuran() throws Exception {
-        int s = poem.quranSurah, from = poem.quranFrom, to = poem.quranTo;
         poem.verses.clear();
-        List<float[]> clips = new ArrayList<>();
-        List<String> texts = new ArrayList<>();
-        int total = to - from + 1 + (Quran.needsBasmala(s, from) ? 1 : 0), done = 0;
-        if (Quran.needsBasmala(s, from)) {
-            status("Downloading the basmala…", 0.02f);
-            clips.add(qclip(Quran.audio(c, 1, 1)));
-            texts.add(Quran.BASMALA);
-            done++;
-        }
-        for (int a = from; a <= to; a++) {
-            checkCancel();
-            status("Downloading ayah " + a + " (" + (done + 1) + " of " + total + ")…", 0.02f + 0.3f * done / total);
-            String t = Quran.text(c, s, a) + " \uFD3F" + Quran.digits(a) + "\uFD3E";
-            clips.add(qclip(Quran.audio(c, s, a)));
-            texts.add(t);
-            done++;
-        }
+        Recipe rc = quranLook();
+        Timeline tl = new Timeline();
+        List<float[]> placed = new ArrayList<>();
+        List<Double> starts = new ArrayList<>();
+        double t = addRecitation(poem.quranSurah, poem.quranFrom, poem.quranTo, Quran.needsBasmala(poem.quranSurah, poem.quranFrom),
+                tl, placed, starts, 0.15, 0.02f, 0.32f);
+        return finishQuran(rc, tl, placed, starts, t - 0.45 + 1.2, Prefs.s(c, Prefs.Q_HANDLE));
+    }
 
+    /** Tafsir: (optional recitation) then the explanation, narrated by the AI voice, with the ayat on screen. */
+    private Result runTafsir() throws Exception {
+        poem.verses.clear();
+        Recipe rc = quranLook();
+        Timeline tl = new Timeline();
+        List<float[]> placed = new ArrayList<>();
+        List<Double> starts = new ArrayList<>();
+        double t = 0.15;
+        if (poem.withRecitation)
+            t = addRecitation(poem.quranSurah, poem.quranFrom, poem.quranTo, false, tl, placed, starts, t, 0.02f, 0.12f) + 0.25;
+        poem.spoken = Tafsir.parts(poem.meaning);
+        if (poem.spoken.isEmpty()) throw new Exception("Write the explanation first.");
+        float speed = Math.min(Prefs.speed(c), 1.1f);
+        for (int k = 0; k < poem.spoken.size(); k++) {
+            checkCancel();
+            status("Recording the explanation " + (k + 1) + " of " + poem.spoken.size() + "…", 0.14f + 0.2f * k / poem.spoken.size());
+            float[] x = AudioTools.stretch(clip(Tts.speak(c, poem.spoken.get(k), "", false)), speed);
+            Timeline.Seg sg = new Timeline.Seg();
+            sg.type = Timeline.TAFSIR;
+            sg.index = k;
+            sg.start = t;
+            sg.end = t + (double) x.length / AudioTools.SR;
+            sg.split = sg.end;
+            tl.segs.add(sg);
+            placed.add(x);
+            starts.add(t);
+            t = sg.end + 0.35;
+        }
+        String handle = Prefs.s(c, Prefs.T_HANDLE);
+        return finishQuran(rc, tl, placed, starts, t - 0.35 + 1.4, handle);
+    }
+
+    private Recipe quranLook() {
         Recipe rc = Recipe.random(c, new String[0]);
         if (rc.anim == Recipe.A_WIPE) rc.anim = Recipe.A_FADE;
         poem.description = poem.description.replaceAll("\\n\\nالصورة:.*$", "");
         if (Prefs.s(c, Prefs.Q_BG, "nature").equals("nature")) {
-            status("Finding a nature scene…", 0.33f);
+            status("Finding a nature scene…", 0.01f);
             try {
                 naturePhoto = Nature.fetch(c, new Random(rc.seed));
                 rc.style = Recipe.NATURE;
@@ -222,13 +246,31 @@ final class Generator {
                     poem.description += "\n\nالصورة: " + naturePhoto.photographer;
             } catch (Exception e) {
                 naturePhoto = null;   // fall back to a classic design
-                status("No nature photo right now — using a classic design…", 0.33f);
             }
         }
-        Timeline tl = new Timeline();
-        double t = 0.15;
-        List<float[]> placed = new ArrayList<>();
-        List<Double> starts = new ArrayList<>();
+        return rc;
+    }
+
+    /** Adds Al-Minshawi's recitation of the ayat (split into screen-sized parts at his pauses). Returns the time after it. */
+    private double addRecitation(int s, int from, int to, boolean basmala, Timeline tl, List<float[]> placed, List<Double> starts,
+                                 double t, float p0, float p1) throws Exception {
+        List<float[]> clips = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        int total = to - from + 1 + (basmala ? 1 : 0), done = 0;
+        if (basmala) {
+            status("Downloading the basmala…", p0);
+            clips.add(qclip(Quran.audio(c, 1, 1)));
+            texts.add(Quran.BASMALA);
+            done++;
+        }
+        for (int a = from; a <= to; a++) {
+            checkCancel();
+            status("Downloading ayah " + a + " (" + (done + 1) + " of " + total + ")…", p0 + (p1 - p0) * done / total);
+            String tx = Quran.text(c, s, a) + " \uFD3F" + Quran.digits(a) + "\uFD3E";
+            clips.add(qclip(Quran.audio(c, s, a)));
+            texts.add(tx);
+            done++;
+        }
         for (int i = 0; i < clips.size(); i++) {
             float[] x = clips.get(i);
             List<String> parts = Renderer.chunk(c, texts.get(i));
@@ -257,14 +299,16 @@ final class Generator {
             }
             placed.add(x);
             starts.add(t);
-            t += (double) x.length / AudioTools.SR;
-            if (i + 1 < clips.size()) t += 0.45;
+            t += (double) x.length / AudioTools.SR + 0.45;
         }
-        double totalSec = t + 1.2;
-        if (totalSec > MAX_SECONDS)
-            throw new Exception("These ayat are " + (int) totalSec + " seconds — too long for a Short (max about 3 minutes). Choose fewer ayat.");
-        tl.finish(totalSec);
+        return t;
+    }
 
+    private Result finishQuran(Recipe rc, Timeline tl, List<float[]> placed, List<Double> starts, double totalSec, String handle)
+            throws Exception {
+        if (totalSec > MAX_SECONDS)
+            throw new Exception("This would be " + (int) totalSec + " seconds — too long for a Short (max about 3 minutes). Choose fewer ayat.");
+        tl.finish(totalSec);
         checkCancel();
         status("Preparing the sound…", 0.34f);
         int n = (int) (totalSec * AudioTools.SR);
@@ -274,7 +318,6 @@ final class Generator {
             int off = (int) (starts.get(i) * AudioTools.SR);
             for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
         }
-        String handle = Prefs.s(c, Prefs.Q_HANDLE);
         return produce(rc, tl, mix, "none", handle);
     }
 

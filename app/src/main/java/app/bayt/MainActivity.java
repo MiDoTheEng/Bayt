@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     private Generator gen;
     private AudioTrack player;
     private String screen = "compose";
-    private boolean libraryQuran = false;
+    private String libraryKind = "poetry";
 
     // review fields
     private final List<EditText[]> verseFields = new ArrayList<>();
@@ -111,7 +111,8 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (screen.equals("progress")) return;
         if (screen.equals("compose")) super.onBackPressed();
-        else if (screen.equals("result-history")) showLibrary(libraryQuran);
+        else if (screen.equals("result-history")) showLibrary(libraryKind);
+        else if (screen.equals("tafsir-review")) showCompose();
         else if (screen.equals("settings") || screen.equals("library") || screen.equals("review")) showCompose();
         else showCompose();
     }
@@ -126,10 +127,12 @@ public class MainActivity extends Activity {
     // ================================================================== screens
 
     private void showCompose() {
-        if (Prefs.s(this, Prefs.MODE, "poetry").equals("quran")) { showQuran(); return; }
+        String mode = Prefs.s(this, Prefs.MODE, "poetry");
+        if (mode.equals("quran")) { showQuran(); return; }
+        if (mode.equals("tafsir")) { showTafsir(); return; }
         screen = "compose";
         LinearLayout col = page("Bayt  ·  بيت", true);
-        col.addView(modeSwitch(false));
+        col.addView(modeSwitch("poetry"));
         gap(col, 12);
         col.addView(label("Paste a poem from Diwan, or share it to Bayt. Bayt checks it, adds the tashkeel and "
                 + "the meaning, then makes a unique, monetization-safe Short.", 14, MUTE));
@@ -175,20 +178,36 @@ public class MainActivity extends Activity {
         col.addView(row);
     }
 
-    private View modeSwitch(boolean quran) {
+    private View modeSwitch(String kind) {
+        return kindTabs(kind, k -> { Prefs.put(this, Prefs.MODE, k); showCompose(); });
+    }
+
+    interface KindPick { void pick(String kind); }
+
+    private View kindTabs(String kind, KindPick pick) {
         LinearLayout r = row();
-        Button a = btn("Poetry  ·  شعر", !quran, v -> { Prefs.put(this, Prefs.MODE, "poetry"); showCompose(); });
-        Button b = btn("Quran  ·  قرآن", quran, v -> { Prefs.put(this, Prefs.MODE, "quran"); showCompose(); });
-        r.addView(weight(a));
-        gapH(r, 8);
-        r.addView(weight(b));
+        String[][] tabs = {{"poetry", "شعر  ·  Poetry"}, {"quran", "قرآن  ·  Quran"}, {"tafsir", "تفسير  ·  Tafsir"}};
+        for (int i = 0; i < tabs.length; i++) {
+            final String k = tabs[i][0];
+            Button b = btn(tabs[i][1], k.equals(kind), v -> pick.pick(k));
+            b.setTextSize(14);
+            b.setPadding(dp(4), dp(10), dp(4), dp(10));
+            r.addView(weight(b));
+            if (i < tabs.length - 1) gapH(r, 6);
+        }
         return r;
+    }
+
+    static String kindOf(Poem p) {
+        if (p == null) return "poetry";
+        if (p.tafsir) return "tafsir";
+        return p.isQuran() ? "quran" : "poetry";
     }
 
     private void showQuran() {
         screen = "compose";
         LinearLayout col = page("Bayt  ·  بيت", true);
-        col.addView(modeSwitch(true));
+        col.addView(modeSwitch("quran"));
         gap(col, 12);
         col.addView(label("Pick a surah and the ayat. Bayt uses Sheikh Al-Minshawi's real Murattal recitation and the "
                 + "Uthmani text, and builds a calm scene timed to his voice. No AI and no tokens: it's free.", 14, MUTE));
@@ -263,6 +282,166 @@ public class MainActivity extends Activity {
         LinearLayout note = card();
         note.addView(label("Post these on your separate Quran channel, not the poetry channel, so the poetry channel's monetization stays safe.", 13, MUTE));
         col.addView(note);
+    }
+
+    private void showTafsir() {
+        screen = "compose";
+        LinearLayout col = page("Bayt  ·  بيت", true);
+        col.addView(modeSwitch("tafsir"));
+        gap(col, 12);
+        col.addView(label("Pick the ayat. Bayt shows them on screen and explains them in the AI voice, using only a classical "
+                + "tafsir that you choose. You review the explanation before the video is made.", 14, MUTE));
+        gap(col, 14);
+
+        LinearLayout cv = card();
+        cv.addView(label("Surah", 13, MUTE));
+        String[] names = new String[114];
+        for (int i = 0; i < 114; i++) names[i] = (i + 1) + ".  " + Quran.NAMES[i] + "   (" + Quran.COUNTS[i] + " ayat)";
+        Spinner surah = spinner(names, "");
+        int saved = 1;
+        try { saved = Integer.parseInt(Prefs.s(this, Prefs.Q_SURAH, "1")); } catch (Exception ignored) { }
+        surah.setSelection(Math.max(0, Math.min(113, saved - 1)));
+        cv.addView(surah);
+        gap(cv, 10);
+        LinearLayout r = row();
+        EditText from = field("From", false, 1);
+        from.setInputType(InputType.TYPE_CLASS_NUMBER);
+        from.setText(Prefs.s(this, Prefs.Q_FROM, "1"));
+        EditText to = field("To", false, 1);
+        to.setInputType(InputType.TYPE_CLASS_NUMBER);
+        to.setText(Prefs.s(this, Prefs.Q_TO, ""));
+        LinearLayout fa = new LinearLayout(this);
+        fa.setOrientation(LinearLayout.VERTICAL);
+        fa.addView(label("From ayah", 13, MUTE));
+        fa.addView(from);
+        LinearLayout fb = new LinearLayout(this);
+        fb.setOrientation(LinearLayout.VERTICAL);
+        fb.addView(label("To ayah (empty = one)", 13, MUTE));
+        fb.addView(to);
+        r.addView(weight(fa));
+        gapH(r, 10);
+        r.addView(weight(fb));
+        cv.addView(r);
+        col.addView(cv);
+
+        LinearLayout sc = card();
+        sc.addView(label("Tafsir source", 13, MUTE));
+        String[] srcNames = new String[Tafsir.SOURCES.length];
+        for (int i = 0; i < srcNames.length; i++) srcNames[i] = Tafsir.SOURCES[i][1] + "  —  " + Tafsir.SOURCES[i][2];
+        Spinner src = spinner(srcNames, "");
+        int si = 0;
+        for (int i = 0; i < Tafsir.SOURCES.length; i++) if (Tafsir.SOURCES[i][0].equals(Prefs.s(this, Prefs.T_SOURCE, "ar.muyassar"))) si = i;
+        src.setSelection(si);
+        sc.addView(src);
+        gap(sc, 8);
+        CheckBox rec = new CheckBox(this);
+        rec.setText("Start with Al-Minshawi's recitation of the ayat");
+        rec.setTextColor(TXT);
+        rec.setChecked(Prefs.s(this, Prefs.T_REC, "no").equals("yes"));
+        sc.addView(rec);
+        sc.addView(label("Leave this off if you want the channel to earn: the recitation gets Content ID claims. "
+                + "With it off, the AI voice never recites the Quran — it only explains.", 12, MUTE));
+        col.addView(sc);
+
+        col.addView(btn("Prepare the explanation", true, v -> {
+            int s = surah.getSelectedItemPosition() + 1;
+            int max = Quran.COUNTS[s - 1];
+            int a, b;
+            try { a = Integer.parseInt(from.getText().toString().trim()); } catch (Exception e) { toast("Enter the first ayah number."); return; }
+            String ts = to.getText().toString().trim();
+            try { b = ts.isEmpty() ? a : Integer.parseInt(ts); } catch (Exception e) { toast("Check the last ayah number."); return; }
+            if (a < 1 || a > max) { toast(Quran.surahTitle(s) + " has " + max + " ayat."); return; }
+            if (b < a || b > max) { toast("The last ayah must be between " + a + " and " + max + "."); return; }
+            if (b - a + 1 > 5) { toast("Choose up to 5 ayat — the explanation must fit in a Short."); return; }
+            if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) { toast("Add your Gemini key in Settings first."); showSettings(); return; }
+            String edition = Tafsir.SOURCES[src.getSelectedItemPosition()][0];
+            Prefs.put(this, Prefs.Q_SURAH, String.valueOf(s));
+            Prefs.put(this, Prefs.Q_FROM, String.valueOf(a));
+            Prefs.put(this, Prefs.Q_TO, ts);
+            Prefs.put(this, Prefs.T_SOURCE, edition);
+            Prefs.put(this, Prefs.T_REC, rec.isChecked() ? "yes" : "no");
+            final boolean withRec = rec.isChecked();
+            final int fs = s, fa2 = a, fb2 = b;
+            showBusy("Reading " + Tafsir.sourceName(edition) + " and writing a simple explanation…");
+            ex.submit(() -> {
+                try {
+                    Poem p = Tafsir.prepare(this, fs, fa2, fb2, edition, withRec);
+                    ui.post(() -> { poem = p; showTafsirReview(); });
+                } catch (Exception e) {
+                    ui.post(() -> { showCompose(); error(e); });
+                }
+            });
+        }));
+        gap(col, 10);
+        col.addView(btn("History", false, v -> showLibrary("tafsir")));
+    }
+
+    private void showTafsirReview() {
+        screen = "tafsir-review";
+        LinearLayout col = page("Review the tafsir", false);
+        LinearLayout ay = card();
+        ay.addView(label(Quran.surahTitle(poem.quranSurah), 15, GOLD, arabic));
+        Typeface qf = Renderer.quranFont(this);
+        TextView at = label(TextUtils.join(" ", poem.ayat), 22, TXT, qf == null ? arabic : qf);
+        at.setGravity(Gravity.RIGHT);
+        at.setLineSpacing(0, 1.5f);
+        ay.addView(at);
+        col.addView(ay);
+
+        LinearLayout ex1 = card();
+        ex1.addView(label("Spoken explanation — based only on " + Tafsir.sourceName(poem.tafsirSource) + ". Read it and edit if needed.", 13, MUTE));
+        EditText expl = field("الشرح", true, 5);
+        expl.setText(poem.meaning);
+        ex1.addView(expl);
+        gap(ex1, 8);
+        TextView showSrc = label("Show the original tafsir ▾", 13, GOLD);
+        TextView srcText = label(poem.sourceText, 16, MUTE, arabic);
+        srcText.setGravity(Gravity.RIGHT);
+        srcText.setVisibility(View.GONE);
+        srcText.setTextIsSelectable(true);
+        showSrc.setOnClickListener(v -> srcText.setVisibility(srcText.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+        ex1.addView(showSrc);
+        ex1.addView(srcText);
+        col.addView(ex1);
+
+        LinearLayout cap = card();
+        cap.addView(label("YouTube title", 13, MUTE));
+        EditText title = field("العنوان", true, 1);
+        title.setText(poem.title);
+        cap.addView(title);
+        gap(cap, 8);
+        cap.addView(label("Description", 13, MUTE));
+        EditText desc = field("الوصف", true, 3);
+        desc.setText(poem.description);
+        cap.addView(desc);
+        gap(cap, 8);
+        cap.addView(label("Hashtags", 13, MUTE));
+        EditText tags = field("تفسير", true, 1);
+        tags.setText(TextUtils.join(" ", poem.tags));
+        cap.addView(tags);
+        col.addView(cap);
+
+        LinearLayout safe = card();
+        safe.addView(status(poem.withRecitation ? AMBER : GREEN, poem.withRecitation
+                ? "Starts with Al-Minshawi's recitation — expect a Content ID claim (fine on a channel that doesn't earn)."
+                : "No recitation: the voice only explains, so there's nothing for Content ID to claim."));
+        safe.addView(status(GREEN, "The explanation comes from " + Tafsir.sourceName(poem.tafsirSource) + " and is credited in the description."));
+        col.addView(safe);
+
+        col.addView(btn("Make the video", true, v -> {
+            poem.meaning = expl.getText().toString().trim();
+            poem.title = title.getText().toString().trim();
+            poem.description = desc.getText().toString().trim();
+            List<String> t = new ArrayList<>();
+            for (String x : tags.getText().toString().split("[\\s,،]+")) {
+                x = x.replace("#", "").trim();
+                if (!x.isEmpty() && t.size() < 5) t.add(x);
+            }
+            poem.tags = t;
+            if (poem.wordCount(poem.meaning) < 15) { toast("The explanation is too short."); return; }
+            if (poem.title.isEmpty()) { toast("Add a title."); return; }
+            startGenerate();
+        }));
     }
 
     private void runCheck(Poem p) {
@@ -451,11 +630,18 @@ public class MainActivity extends Activity {
                 Generator.Result r = g.run();
                 ui.post(() -> { done(); showResult(r.uri, r.title, r.description, r.seconds, false); });
             } catch (InterruptedException e) {
-                ui.post(() -> { done(); toast("Cancelled."); if (poem.isQuran()) showCompose(); else showReview(); });
+                ui.post(() -> { done(); toast("Cancelled."); back(); });
             } catch (Throwable e) {
-                ui.post(() -> { done(); if (poem.isQuran()) showCompose(); else showReview(); error(e); });
+                ui.post(() -> { done(); back(); error(e); });
             }
         });
+    }
+
+    /** Where to return after a cancelled or failed video. */
+    private void back() {
+        if (poem != null && poem.tafsir) showTafsirReview();
+        else if (poem != null && poem.isQuran()) showCompose();
+        else showReview();
     }
 
     private void done() {
@@ -511,12 +697,13 @@ public class MainActivity extends Activity {
         if (poem != null && poem.checked && !poem.verses.isEmpty()) {
             col.addView(btn(fromHistory ? "Make it again (new look)" : "Another look (same voice, free)", false, v -> startGenerate()));
             gap(col, 8);
-            if (fromHistory && !poem.isQuran()) {
-                col.addView(btn("Edit the poem and captions", false, v -> showReview()));
+            if (fromHistory && (poem.tafsir || !poem.isQuran())) {
+                col.addView(btn(poem.tafsir ? "Edit the explanation and captions" : "Edit the poem and captions", false,
+                        v -> { if (poem.tafsir) showTafsirReview(); else showReview(); }));
                 gap(col, 8);
             }
         }
-        col.addView(btn("History", false, v -> showLibrary(poem != null && poem.isQuran())));
+        col.addView(btn("History", false, v -> showLibrary(kindOf(poem))));
         gap(col, 8);
         col.addView(btn("New poem", false, v -> {
             poem = null;
@@ -524,7 +711,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.DRAFT_POET, "");
             showCompose();
         }));
-        if (!fromHistory && (poem == null || !poem.isQuran())) {
+        if (!fromHistory && (poem == null || !poem.isQuran() || poem.tafsir)) {
             gap(col, 14);
             LinearLayout tips = card();
             tips.addView(label("Before you upload", 15, GOLD));
@@ -537,36 +724,35 @@ public class MainActivity extends Activity {
     }
 
     private void showLibrary() {
-        showLibrary(Prefs.s(this, Prefs.MODE, "poetry").equals("quran"));
+        showLibrary(Prefs.s(this, Prefs.MODE, "poetry"));
     }
 
-    private static boolean isQuranEntry(JSONObject e) {
+    private static String entryKind(JSONObject e) {
         JSONObject pj = e.optJSONObject("poem");
-        return e.optString("id").startsWith("q") && pj != null && pj.optInt("qs", 0) > 0;
+        if (pj == null) return "poetry";
+        if (pj.optBoolean("tf", false)) return "tafsir";
+        return pj.optInt("qs", 0) > 0 ? "quran" : "poetry";
     }
 
-    private void showLibrary(boolean quran) {
+    private void showLibrary(String kind) {
         screen = "library";
-        libraryQuran = quran;
+        libraryKind = kind;
         LinearLayout col = page("History", false);
-        LinearLayout tabs = row();
-        tabs.addView(weight(btn("Poetry  ·  شعر", !quran, v -> showLibrary(false))));
-        gapH(tabs, 8);
-        tabs.addView(weight(btn("Quran  ·  قرآن", quran, v -> showLibrary(true))));
-        col.addView(tabs);
+        col.addView(kindTabs(kind, this::showLibrary));
         gap(col, 12);
         JSONArray h = Generator.history(this);
         int shown = 0;
         for (int i = 0; i < h.length(); i++) {
             JSONObject e = h.optJSONObject(i);
-            if (e != null && isQuranEntry(e) == quran) shown++;
+            if (e != null && entryKind(e).equals(kind)) shown++;
         }
-        if (shown == 0) col.addView(label(quran ? "No Quran videos yet." : "No poetry videos yet. Every Short you make is kept here with its title and description.", 15, MUTE));
+        if (shown == 0) col.addView(label(kind.equals("quran") ? "No Quran videos yet." : kind.equals("tafsir") ? "No tafsir videos yet."
+                : "No poetry videos yet. Every Short you make is kept here with its title and description.", 15, MUTE));
         else col.addView(label(shown + (shown == 1 ? " video" : " videos"), 13, MUTE));
         gap(col, 6);
         for (int i = h.length() - 1; i >= 0; i--) {
             JSONObject e = h.optJSONObject(i);
-            if (e == null || isQuranEntry(e) != quran) continue;
+            if (e == null || !entryKind(e).equals(kind)) continue;
             final long when = e.optLong("t");
             final Uri u = Uri.parse(e.optString("uri"));
             final String t = e.optString("title"), d = e.optString("desc");
@@ -611,11 +797,11 @@ public class MainActivity extends Activity {
             b1.addView(weight(small("Remove", v -> new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                     .setTitle("Remove from history?")
                     .setMessage("The video stays in Movies/Bayt unless you also delete it.")
-                    .setPositiveButton("Remove", (x, y) -> { Generator.removeHistory(this, when); showLibrary(libraryQuran); })
+                    .setPositiveButton("Remove", (x, y) -> { Generator.removeHistory(this, when); showLibrary(libraryKind); })
                     .setNeutralButton("Remove + delete video", (x, y) -> {
                         try { getContentResolver().delete(u, null, null); } catch (Exception ignored) { }
                         Generator.removeHistory(this, when);
-                        showLibrary(libraryQuran);
+                        showLibrary(libraryKind);
                     })
                     .setNegativeButton("Cancel", null)
                     .show())));
@@ -738,6 +924,9 @@ public class MainActivity extends Activity {
         EditText qHandle = plain("Quran channel handle (shown on Quran videos)", Prefs.s(this, Prefs.Q_HANDLE));
         ch.addView(qHandle);
         gap(ch, 8);
+        EditText tHandle = plain("Tafsir channel handle (shown on tafsir videos)", Prefs.s(this, Prefs.T_HANDLE));
+        ch.addView(tHandle);
+        gap(ch, 8);
         ch.addView(label("Optional: a Pexels key adds more nature photos for Quran videos (they work without it).", 13, MUTE));
         EditText pexels = plain("Pexels API key (optional)", Prefs.s(this, Prefs.PEXELS_KEY));
         ch.addView(pexels);
@@ -766,6 +955,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.AZ_VOICE, (String) aVoice.getSelectedItem());
             Prefs.put(this, Prefs.HANDLE, handle.getText().toString());
             Prefs.put(this, Prefs.Q_HANDLE, qHandle.getText().toString());
+            Prefs.put(this, Prefs.T_HANDLE, tHandle.getText().toString());
             Prefs.put(this, Prefs.PEXELS_KEY, pexels.getText().toString());
             Prefs.put(this, Prefs.AMBIENCE, aWind.isChecked() ? "wind" : aNone.isChecked() ? "none" : "drone");
         };

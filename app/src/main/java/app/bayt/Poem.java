@@ -23,6 +23,14 @@ final class Poem {
 
     boolean isQuran() { return quranSurah > 0; }
 
+    // Tafsir videos: ayat shown on screen, an explanation narrated by the AI voice
+    boolean tafsir = false;
+    boolean withRecitation = false;     // optionally start with Al-Minshawi (gets Content ID claims)
+    String tafsirSource = "ar.muyassar";
+    String sourceText = "";             // the classical tafsir the explanation is based on
+    List<String> ayat = new ArrayList<>();   // Uthmani text of each ayah, with its number
+    List<String> spoken = new ArrayList<>(); // explanation parts, while rendering
+
     // separators people use between the two halves of a verse
     private static final Pattern SEP = Pattern.compile(
             "\\s*(?:\\*{1,5}|…+|\\.{3,}|\\t+|\\s{3,}|\\s[-–—|]+\\s|\\s?[-–—]{2,}\\s?)\\s*");
@@ -85,6 +93,7 @@ final class Poem {
     }
 
     String id() {
+        if (tafsir) return "t" + quranSurah + "_" + quranFrom + "_" + quranTo;
         if (isQuran()) return "q" + quranSurah + "_" + quranFrom + "_" + quranTo;
         return Util.sha1(textKey()).substring(0, 16);
     }
@@ -115,6 +124,8 @@ final class Poem {
              .put("tags", new org.json.JSONArray(tags)).put("adSafe", adSafe).put("adIssue", adIssue);
             if (deathYear != null) j.put("deathYear", deathYear.intValue());
             if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo);
+            if (tafsir) j.put("tf", true).put("rec", withRecitation).put("src", tafsirSource)
+                         .put("srcText", sourceText).put("ayat", new org.json.JSONArray(ayat));
             return j;
         } catch (Exception e) {
             return new org.json.JSONObject();
@@ -141,6 +152,12 @@ final class Poem {
         p.quranSurah = j.optInt("qs", 0);
         p.quranFrom = j.optInt("qf", 0);
         p.quranTo = j.optInt("qt", 0);
+        p.tafsir = j.optBoolean("tf", false);
+        p.withRecitation = j.optBoolean("rec", false);
+        p.tafsirSource = j.optString("src", "ar.muyassar");
+        p.sourceText = j.optString("srcText", "");
+        org.json.JSONArray ay = j.optJSONArray("ayat");
+        if (ay != null) for (int i = 0; i < ay.length(); i++) p.ayat.add(ay.optString(i));
         p.checked = true;
         return p;
     }

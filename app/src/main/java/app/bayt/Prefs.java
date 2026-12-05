@@ -16,7 +16,10 @@ final class Prefs {
     static final String AZ_REGION = "azRegion";
     static final String AZ_VOICE = "azVoice";
     static final String HANDLE = "handle";
-    static final String Q_HANDLE = "qHandle";             // handle shown on Quran videos (separate channel)
+    static final String Q_HANDLE = "qHandle";
+    static final String T_HANDLE = "tHandle";             // handle shown on tafsir videos
+    static final String T_SOURCE = "tSource";
+    static final String T_REC = "tRec";             // handle shown on Quran videos (separate channel)
     static final String PEXELS_KEY = "pexelsKey";
     static final String NATURE_RECENT = "natureRecent";
     static final String Q_BG = "qBg";                     // "nature" or "classic"

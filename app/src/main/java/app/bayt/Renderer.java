@@ -298,6 +298,7 @@ final class Renderer {
         c.drawRect(0, 0, W, H, grain);
 
         drawHeader(c, t);
+        if (poem.tafsir) drawPinnedAyat(c, t);
         for (int si = 0; si < tl.segs.size(); si++) {
             Timeline.Seg s = tl.segs.get(si);
             if (t < s.showStart || t > s.showEnd + 0.4) continue;
@@ -307,6 +308,7 @@ final class Renderer {
             if (alpha <= 0.001f) continue;
             if (s.type == Timeline.VERSE) drawVerse(c, s, t, alpha);
             else if (s.type == Timeline.HOOK) drawHook(c, s, t, alpha);
+            else if (s.type == Timeline.TAFSIR) drawTafsir(c, s, t, alpha);
             else drawMeaning(c, s, t, alpha);
         }
         drawHandle(c, t);
@@ -595,6 +597,51 @@ final class Renderer {
             diamond(c, CX, yMid, 9, withAlpha(rc.accent, (int) (220 * alpha * Util.clamp(ra * 2))));
             drawText(c, lb, top + la.getHeight() + gap, alpha, Util.clamp(rb), rc.anim);
         }
+    }
+
+    // ---------------- Tafsir: the ayat stay at the top while the explanation is spoken below
+    private StaticLayout ayatLayout;
+    private double tafsirFrom = -1;
+    private final float ayatTop = H * 0.235f;
+
+    private StaticLayout pinnedAyat() {
+        if (ayatLayout != null) return ayatLayout;
+        String txt = android.text.TextUtils.join(" ", poem.ayat);
+        float size = 56;
+        while (true) {
+            TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+            tp.setTypeface(verseTf);
+            tp.setTextSize(size);
+            tp.setColor(rc.text);
+            tp.setShadowLayer(10f, 0, 3f, 0xAA000000);
+            ayatLayout = StaticLayout.Builder.obtain(txt, 0, txt.length(), tp, (int) MAX_W)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setLineSpacing(0, 1.6f)
+                    .setIncludePad(true)
+                    .build();
+            if (ayatLayout.getHeight() <= H * 0.27f || size <= 34) break;
+            size -= 2;
+        }
+        return ayatLayout;
+    }
+
+    private void drawPinnedAyat(Canvas c, double t) {
+        if (tafsirFrom < 0) {
+            tafsirFrom = Double.MAX_VALUE;
+            for (Timeline.Seg s : tl.segs) if (s.type == Timeline.TAFSIR) { tafsirFrom = s.showStart; break; }
+        }
+        if (t < tafsirFrom || poem.ayat.isEmpty()) return;
+        float a = Util.ease((t - tafsirFrom) / 0.6);
+        drawText(c, pinnedAyat(), ayatTop, a, 1f, Recipe.A_FADE);
+    }
+
+    private void drawTafsir(Canvas c, Timeline.Seg s, double t, float alpha) {
+        if (s.index >= poem.spoken.size()) return;
+        StaticLayout l = layout(poem.spoken.get(s.index), bodyTf, 48, withAlpha(rc.text, 240), MAX_W, 1.4f);
+        float top = Math.max(H * 0.52f, ayatTop + pinnedAyat().getHeight() + 60);
+        float rv = (float) ((t - s.showStart) / 0.6);
+        drawText(c, l, top, alpha, Util.clamp(rv), Recipe.A_FADE);
     }
 
     private void drawHook(Canvas c, Timeline.Seg s, double t, float alpha) {
