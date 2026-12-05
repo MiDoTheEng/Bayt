@@ -190,15 +190,53 @@ final class Generator {
     }
 
     /** Quran: Al-Minshawi's own recitation, never sped up, no background sound. */
+    static final double QURAN_MAX = 59.0;
+
     private Result runQuran() throws Exception {
         poem.verses.clear();
+        if (poem.quranTo <= 0) fitToLimit();
         Recipe rc = quranLook();
         Timeline tl = new Timeline();
         List<float[]> placed = new ArrayList<>();
         List<Double> starts = new ArrayList<>();
         double t = addRecitation(poem.quranSurah, poem.quranFrom, poem.quranTo, Quran.needsBasmala(poem.quranSurah, poem.quranFrom),
                 tl, placed, starts, 0.15, 0.02f, 0.32f);
-        return finishQuran(rc, tl, placed, starts, t - 0.45 + 1.2, Prefs.s(c, Prefs.Q_HANDLE));
+        return finishQuran(rc, tl, placed, starts, Math.min(QURAN_MAX, t - 0.45 + 1.2), Prefs.s(c, Prefs.Q_HANDLE));
+    }
+
+    /**
+     * Starting from the chosen ayah, adds ayat one by one while the whole video stays within 59 seconds
+     * (recordings are cached, so the second pass doesn't download them again).
+     */
+    private void fitToLimit() throws Exception {
+        int s = poem.quranSurah, from = poem.quranFrom, max = Quran.COUNTS[s - 1];
+        double used = 0.15 + 1.2;
+        boolean first = true;
+        if (Quran.needsBasmala(s, from)) {
+            status("Downloading the basmala…", 0.01f);
+            used += qclip(Quran.audio(c, 1, 1)).length / (double) AudioTools.SR;
+            first = false;
+        }
+        int a = from;
+        while (a <= max) {
+            checkCancel();
+            status("Measuring ayah " + a + "…", 0.01f + 0.1f * Math.min(1, (float) (used / QURAN_MAX)));
+            double len = qclip(Quran.audio(c, s, a)).length / (double) AudioTools.SR;
+            double add = len + (first ? 0 : 0.45);
+            if (used + add > QURAN_MAX) break;
+            used += add;
+            first = false;
+            a++;
+        }
+        if (a == from) {
+            double len = qclip(Quran.audio(c, s, from)).length / (double) AudioTools.SR;
+            throw new Exception("Ayah " + from + " alone is " + Math.round(len) + " seconds, so it can't fit in 59 seconds. Choose another ayah.");
+        }
+        Poem fresh = Quran.spec(s, from, a - 1);
+        poem.quranTo = a - 1;
+        poem.title = fresh.title;
+        poem.description = fresh.description;
+        poem.tags = fresh.tags;
     }
 
     /** Tafsir: (optional recitation) then the explanation, narrated by the AI voice, with the ayat on screen. */

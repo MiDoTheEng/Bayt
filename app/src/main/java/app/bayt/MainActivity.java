@@ -273,25 +273,13 @@ public class MainActivity extends Activity {
         surah.setSelection(Math.max(0, Math.min(113, saved - 1)));
         cv.addView(surah);
         gap(cv, 10);
-        LinearLayout r = row();
-        EditText from = field("From ayah", false, 1);
+        cv.addView(label("Start from ayah", 13, MUTE));
+        EditText from = field("1", false, 1);
         from.setInputType(InputType.TYPE_CLASS_NUMBER);
         from.setText(Prefs.s(this, Prefs.Q_FROM, "1"));
-        EditText to = field("To ayah", false, 1);
-        to.setInputType(InputType.TYPE_CLASS_NUMBER);
-        to.setText(Prefs.s(this, Prefs.Q_TO, ""));
-        LinearLayout fa = new LinearLayout(this);
-        fa.setOrientation(LinearLayout.VERTICAL);
-        fa.addView(label("From ayah", 13, MUTE));
-        fa.addView(from);
-        LinearLayout fb = new LinearLayout(this);
-        fb.setOrientation(LinearLayout.VERTICAL);
-        fb.addView(label("To ayah (empty = just one)", 13, MUTE));
-        fb.addView(to);
-        r.addView(weight(fa));
-        gapH(r, 10);
-        r.addView(weight(fb));
-        cv.addView(r);
+        cv.addView(from);
+        gap(cv, 6);
+        cv.addView(label("Bayt continues with the next ayat until the video reaches 59 seconds (it never cuts an ayah in the middle).", 12, MUTE));
         gap(cv, 8);
         cv.addView(label("Reciter: Sheikh Mohamed Siddiq Al-Minshawi · Murattal", 13, GOLD));
         col.addView(cv);
@@ -315,15 +303,11 @@ public class MainActivity extends Activity {
             int max = Quran.COUNTS[s - 1];
             int a, b;
             try { a = Integer.parseInt(from.getText().toString().trim()); } catch (Exception e) { toast("Enter the first ayah number."); return; }
-            String ts = to.getText().toString().trim();
-            try { b = ts.isEmpty() ? a : Integer.parseInt(ts); } catch (Exception e) { toast("Check the last ayah number."); return; }
             if (a < 1 || a > max) { toast(Quran.surahTitle(s) + " has " + max + " ayat."); return; }
-            if (b < a || b > max) { toast("The last ayah must be between " + a + " and " + max + "."); return; }
-            if (b - a + 1 > 25) { toast("Choose 25 ayat or fewer — a Short must stay under 3 minutes."); return; }
             Prefs.put(this, Prefs.Q_SURAH, String.valueOf(s));
             Prefs.put(this, Prefs.Q_FROM, String.valueOf(a));
-            Prefs.put(this, Prefs.Q_TO, ts);
-            poem = Quran.spec(s, a, b);
+            poem = Quran.spec(s, a, a);
+            poem.quranTo = 0;   // decided by the 59-second limit
             startGenerate();
         }));
         gap(col, 10);
