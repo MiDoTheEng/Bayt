@@ -11,6 +11,7 @@ import java.util.Random;
 /** The look of one video. Random every time, and never the same as any of the last 400 looks. */
 final class Recipe {
     static final int NIGHT = 0, PARCH = 1, GEO = 2, BOKEH = 3, DUNES = 4, SILK = 5, NSTYLES = 6;
+    static final int NATURE = 6;   // real photo (Quran only), not in the random pool
     static final int A_WIPE = 0, A_FADE = 1, A_SCALE = 2, NANIM = 3;
 
     // {top, bottom, accent, text}

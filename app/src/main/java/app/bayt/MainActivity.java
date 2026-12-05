@@ -227,6 +227,25 @@ public class MainActivity extends Activity {
         cv.addView(label("Reciter: Sheikh Mohamed Siddiq Al-Minshawi · Murattal", 13, GOLD));
         col.addView(cv);
 
+        LinearLayout bgc = card();
+        bgc.addView(label("Background", 13, MUTE));
+        RadioGroup bgGroup = new RadioGroup(this);
+        RadioButton bNature = radio("Nature scenes — real landscape photos with gentle motion");
+        RadioButton bClassic = radio("Classic designs — night sky, patterns, light");
+        bgGroup.addView(bNature);
+        bgGroup.addView(bClassic);
+        boolean natureOn = Prefs.s(this, Prefs.Q_BG, "nature").equals("nature");
+        (natureOn ? bNature : bClassic).setChecked(true);
+        bgGroup.setOnCheckedChangeListener((g2, id) -> Prefs.put(this, Prefs.Q_BG, id == bNature.getId() ? "nature" : "classic"));
+        bgc.addView(bgGroup);
+        if (Prefs.s(this, Prefs.PEXELS_KEY).isEmpty()) {
+            TextView need = label("Nature scenes need a free Pexels key — tap here to add it in Settings. Until then, classic designs are used.", 13, AMBER);
+            need.setPadding(0, dp(6), 0, 0);
+            need.setOnClickListener(v -> showSettings());
+            bgc.addView(need);
+        }
+        col.addView(bgc);
+
         col.addView(btn("Make the video", true, v -> {
             int s = surah.getSelectedItemPosition() + 1;
             int max = Quran.COUNTS[s - 1];
@@ -724,6 +743,11 @@ public class MainActivity extends Activity {
         EditText qHandle = plain("Quran channel handle (shown on Quran videos)", Prefs.s(this, Prefs.Q_HANDLE));
         ch.addView(qHandle);
         gap(ch, 8);
+        ch.addView(label("Pexels key for Quran nature scenes (free): pexels.com/api → sign up → Your API key. "
+                + "The photographer is credited in the description automatically.", 13, MUTE));
+        EditText pexels = plain("Pexels API key", Prefs.s(this, Prefs.PEXELS_KEY));
+        ch.addView(pexels);
+        gap(ch, 8);
         ch.addView(label("Background sound (made fresh for each video — never copyrighted music)", 13, MUTE));
         RadioGroup amb = new RadioGroup(this);
         RadioButton aDrone = radio("Warm drone"), aWind = radio("Soft wind"), aNone = radio("Voice only");
@@ -748,6 +772,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.AZ_VOICE, (String) aVoice.getSelectedItem());
             Prefs.put(this, Prefs.HANDLE, handle.getText().toString());
             Prefs.put(this, Prefs.Q_HANDLE, qHandle.getText().toString());
+            Prefs.put(this, Prefs.PEXELS_KEY, pexels.getText().toString());
             Prefs.put(this, Prefs.AMBIENCE, aWind.isChecked() ? "wind" : aNone.isChecked() ? "none" : "drone");
         };
 

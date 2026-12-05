@@ -56,6 +56,12 @@ final class Renderer {
     private Path geoPath;
     private double[][] dunes, silk;
     private float verseSize;
+    // nature photo background
+    Nature.Photo photo;
+    private int overlay;            // 0 mist, 1 light rays, 2 motes/snow
+    private float panX, panY, zoomFrom, zoomTo;
+    private float[][] mist;
+    private final Paint shade = new Paint();
 
     Renderer(Context c, Recipe rc, Timeline tl, Poem poem, String handle) {
         this.rc = rc;
@@ -306,7 +312,92 @@ final class Renderer {
         drawHandle(c, t);
     }
 
+    void setPhoto(Nature.Photo p) {
+        photo = p;
+        overlay = p.snowy ? 2 : rnd.nextInt(3);
+        float ang = rnd.nextFloat() * 6.28f;
+        panX = (float) Math.cos(ang) * 60f;
+        panY = (float) Math.sin(ang) * 90f;
+        boolean in = rnd.nextBoolean();
+        zoomFrom = in ? 1.0f : 1.1f;
+        zoomTo = in ? 1.1f : 1.0f;
+        mist = new float[9][];
+        for (int i = 0; i < mist.length; i++)
+            mist[i] = new float[]{rnd.nextFloat() * W, H * (0.35f + rnd.nextFloat() * 0.6f), 260 + rnd.nextFloat() * 380,
+                    8 + rnd.nextFloat() * 18, 0.05f + rnd.nextFloat() * 0.08f};
+        if (blobSprite == null) {
+            blobSprite = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+            Canvas bc = new Canvas(blobSprite);
+            Paint bp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            bp.setShader(new RadialGradient(128, 128, 128, new int[]{0xFFFFFFFF, 0x88FFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            bc.drawCircle(128, 128, 128, bp);
+        }
+        if (motes == null) {
+            motes = new float[p.snowy ? 90 : 55][];
+            for (int i = 0; i < motes.length; i++)
+                motes[i] = new float[]{rnd.nextFloat() * W, rnd.nextFloat() * H, 1.6f + rnd.nextFloat() * 3.4f,
+                        (p.snowy ? 40 : 10) + rnd.nextFloat() * 25, rnd.nextFloat() * 6.28f, 0.25f + rnd.nextFloat() * 0.45f};
+        }
+        // darken for readable text: overall + stronger behind the text area
+        shade.setShader(new LinearGradient(0, 0, 0, H,
+                new int[]{0x8C000000, 0x59000000, 0x8C000000, 0xB3000000}, new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+    }
+
+    private void drawPhoto(Canvas c, double t) {
+        double T = Math.max(1, tl.total);
+        float k = (float) (t / T);
+        float z = zoomFrom + (zoomTo - zoomFrom) * Util.ease(k);
+        Bitmap b = photo.bitmap;
+        float base = Math.max((float) W / b.getWidth(), (float) H / b.getHeight());
+        float sc = base * z;
+        m.reset();
+        m.postTranslate(-b.getWidth() / 2f, -b.getHeight() / 2f);
+        m.postScale(sc, sc);
+        m.postTranslate(W / 2f + panX * (k - 0.5f), H / 2f + panY * (k - 0.5f));
+        c.drawBitmap(b, m, bmpPaint);
+        c.drawRect(0, 0, W, H, shade);
+        if (overlay == 0) {          // drifting mist
+            bmpPaint.setColorFilter(new PorterDuffColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN));
+            RectF r = new RectF();
+            for (float[] f : mist) {
+                float x = (float) (((f[0] + t * f[3]) % (W + 2 * f[2]) + (W + 2 * f[2])) % (W + 2 * f[2])) - f[2];
+                bmpPaint.setAlpha((int) (255 * f[4]));
+                r.set(x - f[2], f[1] - f[2] * 0.45f, x + f[2], f[1] + f[2] * 0.45f);
+                c.drawBitmap(blobSprite, null, r, bmpPaint);
+            }
+            bmpPaint.setColorFilter(null);
+            bmpPaint.setAlpha(255);
+        } else if (overlay == 1) {   // soft light rays from the top
+            for (int i = 0; i < 4; i++) {
+                float x0 = W * (0.1f + i * 0.27f) + 60f * (float) Math.sin(t * 0.15 + i);
+                float a = 0.06f + 0.04f * (float) Math.sin(t * 0.4 + i * 1.7);
+                Path p = new Path();
+                p.moveTo(x0 - 40, 0);
+                p.lineTo(x0 + 40, 0);
+                p.lineTo(x0 + 260, H * 0.9f);
+                p.lineTo(x0 + 60, H * 0.9f);
+                p.close();
+                fill.setShader(new LinearGradient(0, 0, 0, H * 0.9f, withAlpha(0xFFFFF4D6, (int) (255 * a)), 0x00FFF4D6, Shader.TileMode.CLAMP));
+                c.drawPath(p, fill);
+            }
+            fill.setShader(null);
+        }
+        if (overlay == 2 || overlay == 1) drawMotesNature(c, t);
+    }
+
+    private void drawMotesNature(Canvas c, double t) {
+        boolean snow = photo != null && photo.snowy;
+        for (float[] p : motes) {
+            float y = snow ? (float) (((p[1] + t * p[3]) % H + H) % H) : (float) (((p[1] - t * p[3]) % H + H) % H);
+            float x = p[0] + 22f * (float) Math.sin(t * 0.5 + p[4]);
+            fill.setColor(withAlpha(0xFFFFFFFF, (int) (255 * p[5] * (snow ? 0.9f : 0.6f))));
+            c.drawCircle(x, y, p[2], fill);
+        }
+    }
+
     private void drawBackground(Canvas c, double t) {
+        if (photo != null) { drawPhoto(c, t); return; }
         double T = Math.max(1, tl.total);
         switch (rc.style) {
             case Recipe.PARCH: {
@@ -412,7 +503,7 @@ final class Renderer {
     }
 
     private void drawMotes(Canvas c, double t) {
-        if (motes == null) return;
+        if (motes == null || photo != null) return;
         int col = rc.particles == 2 ? rc.accent : rc.text;
         for (float[] p : motes) {
             float y = (float) (((p[1] - t * p[3]) % H + H) % H);

@@ -44,6 +44,7 @@ final class Generator {
     private final Poem poem;
     private final Listener l;
     volatile boolean cancelled;
+    private Nature.Photo naturePhoto;
 
     Generator(Context c, Poem poem, Listener l) {
         this.c = c.getApplicationContext();
@@ -144,6 +145,7 @@ final class Generator {
         File out = new File(c.getCacheDir(), "render.mp4");
         if (out.exists()) out.delete();
         Renderer rd = new Renderer(c, rc, tl, poem, handle);
+        if (naturePhoto != null) rd.setPhoto(naturePhoto);
         Bitmap frame = Bitmap.createBitmap(Renderer.W, Renderer.H, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(frame);
         int frames = (int) Math.ceil(total * FPS);
@@ -208,6 +210,21 @@ final class Generator {
 
         Recipe rc = Recipe.random(c, new String[0]);
         if (rc.anim == Recipe.A_WIPE) rc.anim = Recipe.A_FADE;
+        poem.description = poem.description.replaceAll("\\n\\nالصورة:.*$", "");
+        if (Prefs.s(c, Prefs.Q_BG, "nature").equals("nature") && !Prefs.s(c, Prefs.PEXELS_KEY).isEmpty()) {
+            status("Finding a nature scene…", 0.33f);
+            try {
+                naturePhoto = Nature.fetch(c, new Random(rc.seed));
+                rc.style = Recipe.NATURE;
+                rc.text = 0xFFFFFFFF;
+                rc.accent = 0xFFF3D9A4;
+                if (!naturePhoto.photographer.isEmpty())
+                    poem.description += "\n\nالصورة: " + naturePhoto.photographer + " — Pexels";
+            } catch (Exception e) {
+                naturePhoto = null;   // fall back to a classic design
+                status("No nature photo right now — using a classic design…", 0.33f);
+            }
+        }
         Timeline tl = new Timeline();
         double t = 0.15;
         List<float[]> placed = new ArrayList<>();
