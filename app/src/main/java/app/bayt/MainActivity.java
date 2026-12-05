@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
     private Generator gen;
     private AudioTrack player;
     private String screen = "compose";
+    private boolean libraryQuran = false;
 
     // review fields
     private final List<EditText[]> verseFields = new ArrayList<>();
@@ -110,7 +111,7 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (screen.equals("progress")) return;
         if (screen.equals("compose")) super.onBackPressed();
-        else if (screen.equals("result-history")) showLibrary();
+        else if (screen.equals("result-history")) showLibrary(libraryQuran);
         else if (screen.equals("settings") || screen.equals("library") || screen.equals("review")) showCompose();
         else showCompose();
     }
@@ -501,7 +502,7 @@ public class MainActivity extends Activity {
                 gap(col, 8);
             }
         }
-        col.addView(btn("History", false, v -> showLibrary()));
+        col.addView(btn("History", false, v -> showLibrary(poem != null && poem.isQuran())));
         gap(col, 8);
         col.addView(btn("New poem", false, v -> {
             poem = null;
@@ -522,13 +523,36 @@ public class MainActivity extends Activity {
     }
 
     private void showLibrary() {
+        showLibrary(Prefs.s(this, Prefs.MODE, "poetry").equals("quran"));
+    }
+
+    private static boolean isQuranEntry(JSONObject e) {
+        JSONObject pj = e.optJSONObject("poem");
+        return e.optString("id").startsWith("q") && pj != null && pj.optInt("qs", 0) > 0;
+    }
+
+    private void showLibrary(boolean quran) {
         screen = "library";
+        libraryQuran = quran;
         LinearLayout col = page("History", false);
+        LinearLayout tabs = row();
+        tabs.addView(weight(btn("Poetry  ·  شعر", !quran, v -> showLibrary(false))));
+        gapH(tabs, 8);
+        tabs.addView(weight(btn("Quran  ·  قرآن", quran, v -> showLibrary(true))));
+        col.addView(tabs);
+        gap(col, 12);
         JSONArray h = Generator.history(this);
-        if (h.length() == 0) col.addView(label("No videos yet. Every Short you make is kept here with its title and description.", 15, MUTE));
+        int shown = 0;
+        for (int i = 0; i < h.length(); i++) {
+            JSONObject e = h.optJSONObject(i);
+            if (e != null && isQuranEntry(e) == quran) shown++;
+        }
+        if (shown == 0) col.addView(label(quran ? "No Quran videos yet." : "No poetry videos yet. Every Short you make is kept here with its title and description.", 15, MUTE));
+        else col.addView(label(shown + (shown == 1 ? " video" : " videos"), 13, MUTE));
+        gap(col, 6);
         for (int i = h.length() - 1; i >= 0; i--) {
             JSONObject e = h.optJSONObject(i);
-            if (e == null) continue;
+            if (e == null || isQuranEntry(e) != quran) continue;
             final long when = e.optLong("t");
             final Uri u = Uri.parse(e.optString("uri"));
             final String t = e.optString("title"), d = e.optString("desc");
@@ -573,11 +597,11 @@ public class MainActivity extends Activity {
             b1.addView(weight(small("Remove", v -> new AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                     .setTitle("Remove from history?")
                     .setMessage("The video stays in Movies/Bayt unless you also delete it.")
-                    .setPositiveButton("Remove", (x, y) -> { Generator.removeHistory(this, when); showLibrary(); })
+                    .setPositiveButton("Remove", (x, y) -> { Generator.removeHistory(this, when); showLibrary(libraryQuran); })
                     .setNeutralButton("Remove + delete video", (x, y) -> {
                         try { getContentResolver().delete(u, null, null); } catch (Exception ignored) { }
                         Generator.removeHistory(this, when);
-                        showLibrary();
+                        showLibrary(libraryQuran);
                     })
                     .setNegativeButton("Cancel", null)
                     .show())));
