@@ -96,6 +96,10 @@ public class MainActivity extends Activity {
     }
 
     private boolean takeShared(Intent i) {
+        if (i != null && i.getBooleanExtra("openStories", false)) {
+            Prefs.put(this, Prefs.MODE, "stories");
+            return true;
+        }
         if (i != null && Intent.ACTION_SEND.equals(i.getAction())) {
             String t = i.getStringExtra(Intent.EXTRA_TEXT);
             if (t != null && !t.trim().isEmpty()) {
@@ -112,7 +116,7 @@ public class MainActivity extends Activity {
         if (screen.equals("progress")) return;
         if (screen.equals("compose")) super.onBackPressed();
         else if (screen.equals("result-history")) showLibrary(libraryKind);
-        else if (screen.equals("tafsir-review")) showCompose();
+        else if (screen.equals("tafsir-review") || screen.equals("story-review")) showCompose();
         else if (screen.equals("settings") || screen.equals("library") || screen.equals("review")) showCompose();
         else showCompose();
     }
@@ -130,6 +134,7 @@ public class MainActivity extends Activity {
         String mode = Prefs.s(this, Prefs.MODE, "poetry");
         if (mode.equals("quran")) { showQuran(); return; }
         if (mode.equals("tafsir")) { showTafsir(); return; }
+        if (mode.equals("stories")) { showStories(); return; }
         screen = "compose";
         LinearLayout col = page("Bayt  ·  بيت", true);
         col.addView(modeSwitch("poetry"));
@@ -186,11 +191,11 @@ public class MainActivity extends Activity {
 
     private View kindTabs(String kind, KindPick pick) {
         LinearLayout r = row();
-        String[][] tabs = {{"poetry", "شعر  ·  Poetry"}, {"quran", "قرآن  ·  Quran"}, {"tafsir", "تفسير  ·  Tafsir"}};
+        String[][] tabs = {{"poetry", "شعر\nPoetry"}, {"quran", "قرآن\nQuran"}, {"tafsir", "تفسير\nTafsir"}, {"stories", "قصص\nStories"}};
         for (int i = 0; i < tabs.length; i++) {
             final String k = tabs[i][0];
             Button b = btn(tabs[i][1], k.equals(kind), v -> pick.pick(k));
-            b.setTextSize(14);
+            b.setTextSize(13);
             b.setPadding(dp(4), dp(10), dp(4), dp(10));
             r.addView(weight(b));
             if (i < tabs.length - 1) gapH(r, 6);
@@ -200,6 +205,7 @@ public class MainActivity extends Activity {
 
     static String kindOf(Poem p) {
         if (p == null) return "poetry";
+        if (p.story) return "stories";
         if (p.tafsir) return "tafsir";
         return p.isQuran() ? "quran" : "poetry";
     }
@@ -282,6 +288,146 @@ public class MainActivity extends Activity {
         LinearLayout note = card();
         note.addView(label("Post these on your separate Quran channel, not the poetry channel, so the poetry channel's monetization stays safe.", 13, MUTE));
         col.addView(note);
+    }
+
+    private void showStories() {
+        screen = "compose";
+        LinearLayout col = page("Bayt  ·  بيت", true);
+        col.addView(modeSwitch("stories"));
+        gap(col, 12);
+        col.addView(label("Strange events that really happened. Every day there's a new story, taken from Wikipedia's list of "
+                + "unusual articles. The narration is written only from the article — nothing invented — and you review it first.", 14, MUTE));
+        gap(col, 14);
+
+        LinearLayout lc = card();
+        lc.addView(label("Language", 13, MUTE));
+        RadioGroup lg = new RadioGroup(this);
+        lg.setOrientation(RadioGroup.HORIZONTAL);
+        RadioButton en = radio("English");
+        RadioButton ar = radio("العربية");
+        lg.addView(en);
+        lg.addView(ar);
+        (Prefs.s(this, Prefs.S_LANG, "en").equals("ar") ? ar : en).setChecked(true);
+        lg.setOnCheckedChangeListener((g2, id) -> Prefs.put(this, Prefs.S_LANG, id == ar.getId() ? "ar" : "en"));
+        lc.addView(lg);
+        col.addView(lc);
+
+        col.addView(btn("Today's strange story", true, v -> runStoryPick(true)));
+        gap(col, 8);
+        col.addView(btn("Another story", false, v -> runStoryPick(false)));
+        gap(col, 8);
+        col.addView(btn("History", false, v -> showLibrary("stories")));
+        gap(col, 12);
+
+        LinearLayout rm = card();
+        CheckBox remind = new CheckBox(this);
+        remind.setText("Remind me every day to make the day's story");
+        remind.setTextColor(TXT);
+        remind.setChecked(Prefs.s(this, Prefs.S_REMIND, "no").equals("yes"));
+        rm.addView(remind);
+        String[] hours = new String[24];
+        for (int i = 0; i < 24; i++) hours[i] = String.format(Locale.US, "%02d:00", i);
+        Spinner hour = spinner(hours, "");
+        int hsel = 18;
+        try { hsel = Integer.parseInt(Prefs.s(this, Prefs.S_HOUR, "18")); } catch (Exception ignored) { }
+        hour.setSelection(hsel);
+        rm.addView(hour);
+        rm.addView(label("Uses a light daily alarm — no background work, no battery drain.", 12, MUTE));
+        Runnable apply = () -> {
+            Prefs.put(this, Prefs.S_REMIND, remind.isChecked() ? "yes" : "no");
+            Prefs.put(this, Prefs.S_HOUR, String.valueOf(hour.getSelectedItemPosition()));
+            if (remind.isChecked() && android.os.Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 7);
+            DailyReminder.schedule(this);
+        };
+        remind.setOnCheckedChangeListener((b, on) -> apply.run());
+        hour.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            boolean first = true;
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View vw, int pos, long id) { if (first) { first = false; return; } apply.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
+        col.addView(rm);
+    }
+
+    private void runStoryPick(boolean today) {
+        if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) { toast("Add your Gemini key in Settings first."); showSettings(); return; }
+        String lang = Prefs.s(this, Prefs.S_LANG, "en");
+        showBusy(today ? "Finding today's strange story and writing the narration…" : "Finding another strange story…");
+        ex.submit(() -> {
+            try {
+                Poem p = Story.prepare(this, lang, today);
+                ui.post(() -> { poem = p; showStoryReview(); });
+            } catch (Exception e) {
+                ui.post(() -> { showCompose(); error(e); });
+            }
+        });
+    }
+
+    private void showStoryReview() {
+        screen = "story-review";
+        LinearLayout col = page("Review the story", false);
+        boolean ar = poem.lang.equals("ar");
+        LinearLayout top = card();
+        top.addView(label(poem.poet, 20, GOLD, ar ? arabic : null));
+        TextView src = label("Source: Wikipedia — " + poem.sourceTitle + "  ↗", 13, MUTE);
+        src.setOnClickListener(v -> {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(poem.sourceUrl))); } catch (Exception ignored) { }
+        });
+        top.addView(src);
+        col.addView(top);
+
+        LinearLayout sc = card();
+        sc.addView(label("Narration — written only from the article. Check it and edit if you like.", 13, MUTE));
+        EditText script = ar ? field("القصة", true, 7) : field("Story", false, 7);
+        if (!ar) { script.setTextSize(17); script.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); }
+        script.setText(poem.meaning);
+        sc.addView(script);
+        col.addView(sc);
+
+        LinearLayout cap = card();
+        cap.addView(label("YouTube title", 13, MUTE));
+        EditText title = ar ? field("العنوان", true, 1) : field("Title", false, 1);
+        title.setText(poem.title);
+        cap.addView(title);
+        gap(cap, 8);
+        cap.addView(label("Description", 13, MUTE));
+        EditText desc = ar ? field("الوصف", true, 3) : field("Description", false, 3);
+        desc.setText(poem.description);
+        cap.addView(desc);
+        gap(cap, 8);
+        cap.addView(label("Hashtags", 13, MUTE));
+        EditText tags = ar ? field("قصص", true, 1) : field("strange", false, 1);
+        tags.setText(TextUtils.join(" ", poem.tags));
+        cap.addView(tags);
+        col.addView(cap);
+
+        LinearLayout safe = card();
+        safe.addView(status(GREEN, "Advertiser-friendly topic (gore, tragedies and similar are skipped)."));
+        safe.addView(status(GREEN, "Facts come only from the Wikipedia article, credited in the description with the photo credits."));
+        long last = Generator.lastMade(this, poem.id());
+        if (last > 0) safe.addView(status(AMBER, "You already made this story on " + date(last) + "."));
+        col.addView(safe);
+
+        col.addView(btn("Make the video", true, v -> {
+            poem.meaning = script.getText().toString().trim();
+            poem.title = title.getText().toString().trim();
+            poem.description = desc.getText().toString().trim();
+            List<String> t = new ArrayList<>();
+            for (String x : tags.getText().toString().split("[\\s,،]+")) {
+                x = x.replace("#", "").trim();
+                if (!x.isEmpty() && t.size() < 5) t.add(x);
+            }
+            poem.tags = t;
+            if (poem.wordCount(poem.meaning) < 40) { toast("The story is too short."); return; }
+            if (poem.title.isEmpty()) { toast("Add a title."); return; }
+            startGenerate();
+        }));
+        gap(col, 8);
+        col.addView(btn("Skip — pick a different story", false, v -> {
+            Story.markUsed(this, poem.sourceTitle);
+            runStoryPick(false);
+        }));
     }
 
     private void showTafsir() {
@@ -639,7 +785,8 @@ public class MainActivity extends Activity {
 
     /** Where to return after a cancelled or failed video. */
     private void back() {
-        if (poem != null && poem.tafsir) showTafsirReview();
+        if (poem != null && poem.story) showStoryReview();
+        else if (poem != null && poem.tafsir) showTafsirReview();
         else if (poem != null && poem.isQuran()) showCompose();
         else showReview();
     }
@@ -697,9 +844,9 @@ public class MainActivity extends Activity {
         if (poem != null && poem.checked && !poem.verses.isEmpty()) {
             col.addView(btn(fromHistory ? "Make it again (new look)" : "Another look (same voice, free)", false, v -> startGenerate()));
             gap(col, 8);
-            if (fromHistory && (poem.tafsir || !poem.isQuran())) {
-                col.addView(btn(poem.tafsir ? "Edit the explanation and captions" : "Edit the poem and captions", false,
-                        v -> { if (poem.tafsir) showTafsirReview(); else showReview(); }));
+            if (fromHistory && (poem.tafsir || poem.story || !poem.isQuran())) {
+                col.addView(btn(poem.story ? "Edit the story and captions" : poem.tafsir ? "Edit the explanation and captions" : "Edit the poem and captions", false,
+                        v -> { if (poem.story) showStoryReview(); else if (poem.tafsir) showTafsirReview(); else showReview(); }));
                 gap(col, 8);
             }
         }
@@ -730,6 +877,7 @@ public class MainActivity extends Activity {
     private static String entryKind(JSONObject e) {
         JSONObject pj = e.optJSONObject("poem");
         if (pj == null) return "poetry";
+        if (pj.optBoolean("sty", false)) return "stories";
         if (pj.optBoolean("tf", false)) return "tafsir";
         return pj.optInt("qs", 0) > 0 ? "quran" : "poetry";
     }
@@ -746,7 +894,7 @@ public class MainActivity extends Activity {
             JSONObject e = h.optJSONObject(i);
             if (e != null && entryKind(e).equals(kind)) shown++;
         }
-        if (shown == 0) col.addView(label(kind.equals("quran") ? "No Quran videos yet." : kind.equals("tafsir") ? "No tafsir videos yet."
+        if (shown == 0) col.addView(label(kind.equals("quran") ? "No Quran videos yet." : kind.equals("tafsir") ? "No tafsir videos yet." : kind.equals("stories") ? "No story videos yet."
                 : "No poetry videos yet. Every Short you make is kept here with its title and description.", 15, MUTE));
         else col.addView(label(shown + (shown == 1 ? " video" : " videos"), 13, MUTE));
         gap(col, 6);
@@ -927,6 +1075,9 @@ public class MainActivity extends Activity {
         EditText tHandle = plain("Tafsir channel handle (shown on tafsir videos)", Prefs.s(this, Prefs.T_HANDLE));
         ch.addView(tHandle);
         gap(ch, 8);
+        EditText sHandle = plain("Stories channel handle (shown on story videos)", Prefs.s(this, Prefs.S_HANDLE));
+        ch.addView(sHandle);
+        gap(ch, 8);
         ch.addView(label("Optional: a Pexels key adds more nature photos for Quran videos (they work without it).", 13, MUTE));
         EditText pexels = plain("Pexels API key (optional)", Prefs.s(this, Prefs.PEXELS_KEY));
         ch.addView(pexels);
@@ -956,6 +1107,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.HANDLE, handle.getText().toString());
             Prefs.put(this, Prefs.Q_HANDLE, qHandle.getText().toString());
             Prefs.put(this, Prefs.T_HANDLE, tHandle.getText().toString());
+            Prefs.put(this, Prefs.S_HANDLE, sHandle.getText().toString());
             Prefs.put(this, Prefs.PEXELS_KEY, pexels.getText().toString());
             Prefs.put(this, Prefs.AMBIENCE, aWind.isChecked() ? "wind" : aNone.isChecked() ? "none" : "drone");
         };

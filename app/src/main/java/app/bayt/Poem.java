@@ -31,6 +31,11 @@ final class Poem {
     List<String> ayat = new ArrayList<>();   // Uthmani text of each ayah, with its number
     List<String> spoken = new ArrayList<>(); // explanation parts, while rendering
 
+    // Strange-but-true stories
+    boolean story = false;
+    String lang = "en";
+    String sourceTitle = "", sourceUrl = "";
+
     // separators people use between the two halves of a verse
     private static final Pattern SEP = Pattern.compile(
             "\\s*(?:\\*{1,5}|…+|\\.{3,}|\\t+|\\s{3,}|\\s[-–—|]+\\s|\\s?[-–—]{2,}\\s?)\\s*");
@@ -93,6 +98,7 @@ final class Poem {
     }
 
     String id() {
+        if (story) return "s" + Util.sha1(sourceTitle).substring(0, 12);
         if (tafsir) return "t" + quranSurah + "_" + quranFrom + "_" + quranTo;
         if (isQuran()) return "q" + quranSurah + "_" + quranFrom + "_" + quranTo;
         return Util.sha1(textKey()).substring(0, 16);
@@ -124,6 +130,8 @@ final class Poem {
              .put("tags", new org.json.JSONArray(tags)).put("adSafe", adSafe).put("adIssue", adIssue);
             if (deathYear != null) j.put("deathYear", deathYear.intValue());
             if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo);
+            if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
+                        .put("srcText", sourceText);
             if (tafsir) j.put("tf", true).put("rec", withRecitation).put("src", tafsirSource)
                          .put("srcText", sourceText).put("ayat", new org.json.JSONArray(ayat));
             return j;
@@ -153,6 +161,10 @@ final class Poem {
         p.quranFrom = j.optInt("qf", 0);
         p.quranTo = j.optInt("qt", 0);
         p.tafsir = j.optBoolean("tf", false);
+        p.story = j.optBoolean("sty", false);
+        p.lang = j.optString("lang", "en");
+        p.sourceTitle = j.optString("srcTitle", "");
+        p.sourceUrl = j.optString("srcUrl", "");
         p.withRecitation = j.optBoolean("rec", false);
         p.tafsirSource = j.optString("src", "ar.muyassar");
         p.sourceText = j.optString("srcText", "");

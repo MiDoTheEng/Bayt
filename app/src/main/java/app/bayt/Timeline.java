@@ -5,7 +5,7 @@ import java.util.List;
 
 /** When each part is spoken and shown. */
 final class Timeline {
-    static final int HOOK = 0, VERSE = 1, MEANING = 2, TAFSIR = 3;
+    static final int HOOK = 0, VERSE = 1, MEANING = 2, TAFSIR = 3, STORY = 4;
 
     static final class Seg {
         int type, index;

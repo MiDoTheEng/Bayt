@@ -53,6 +53,7 @@ final class Generator {
     }
 
     Result run() throws Exception {
+        if (poem.story) return runStory();
         if (poem.tafsir) return runTafsir();
         if (poem.isQuran()) return runQuran();
         // ---- 1. voice
@@ -146,7 +147,8 @@ final class Generator {
         File out = new File(c.getCacheDir(), "render.mp4");
         if (out.exists()) out.delete();
         Renderer rd = new Renderer(c, rc, tl, poem, handle);
-        if (naturePhoto != null) rd.setPhoto(naturePhoto);
+        if (storyPhotos != null && !storyPhotos.isEmpty()) rd.setGallery(storyPhotos);
+        else if (naturePhoto != null) rd.setPhoto(naturePhoto);
         Bitmap frame = Bitmap.createBitmap(Renderer.W, Renderer.H, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(frame);
         int frames = (int) Math.ceil(total * FPS);
@@ -230,6 +232,71 @@ final class Generator {
         String handle = Prefs.s(c, Prefs.T_HANDLE);
         return finishQuran(rc, tl, placed, starts, t - 0.35 + 1.4, handle);
     }
+
+    /** Strange-but-true story: narration in English or Arabic, photos from the article, big subtitles. */
+    private Result runStory() throws Exception {
+        poem.verses.clear();
+        Recipe rc = Recipe.random(c, new String[0]);
+        rc.anim = Recipe.A_SCALE;
+        poem.description = poem.description.replaceAll("\\n\\n(Photos|الصور|Photo|الصورة):[\\s\\S]*$", "");
+        status("Getting photos of the story…", 0.01f);
+        List<Nature.Photo> photos = Story.images(c, poem.sourceTitle, 4);
+        if (photos.isEmpty()) {
+            try { photos.add(Nature.fetch(c, new Random(rc.seed))); } catch (Exception ignored) { }
+        }
+        if (!photos.isEmpty()) {
+            rc.style = Recipe.NATURE;
+            rc.text = 0xFFFFFFFF;
+            rc.accent = 0xFFFFD27A;
+            StringBuilder cr = new StringBuilder();
+            for (Nature.Photo ph : photos) {
+                if (ph.photographer.isEmpty()) continue;
+                if (cr.length() > 0) cr.append("; ");
+                cr.append(ph.photographer);
+            }
+            if (cr.length() > 0) poem.description += "\n\n" + (poem.lang.equals("ar") ? "الصور: " : "Photos: ") + cr;
+        }
+        poem.spoken = Story.parts(poem.meaning);
+        if (poem.spoken.isEmpty()) throw new Exception("Write the story first.");
+        Timeline tl = new Timeline();
+        List<float[]> placed = new ArrayList<>();
+        List<Double> starts = new ArrayList<>();
+        float speed = Math.min(Prefs.speed(c), 1.15f);
+        double t = 0.1;
+        for (int k = 0; k < poem.spoken.size(); k++) {
+            checkCancel();
+            status("Narrating " + (k + 1) + " of " + poem.spoken.size() + "…", 0.05f + 0.29f * k / poem.spoken.size());
+            float[] x = AudioTools.stretch(clip(Tts.story(c, poem.spoken.get(k), poem.lang)), speed);
+            Timeline.Seg sg = new Timeline.Seg();
+            sg.type = Timeline.STORY;
+            sg.index = k;
+            sg.start = t;
+            sg.end = t + (double) x.length / AudioTools.SR;
+            sg.split = sg.end;
+            tl.segs.add(sg);
+            placed.add(x);
+            starts.add(t);
+            t = sg.end + 0.18;
+        }
+        double total = t + 1.0;
+        if (total > MAX_SECONDS) throw new Exception("The story is too long for a Short — shorten the script.");
+        tl.finish(total);
+        // subtitles change quickly: show each one exactly while it is spoken
+        for (Timeline.Seg sg : tl.segs) { sg.showStart = sg.start - 0.05; sg.showEnd = sg.end + 0.05; }
+        int n = (int) (total * AudioTools.SR);
+        float[] mix = new float[n];
+        for (int i = 0; i < placed.size(); i++) {
+            float[] x = placed.get(i);
+            int off = (int) (starts.get(i) * AudioTools.SR);
+            for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
+        }
+        storyPhotos = photos;
+        Result r = produce(rc, tl, mix, Prefs.s(c, Prefs.AMBIENCE), Prefs.s(c, Prefs.S_HANDLE));
+        Story.markUsed(c, poem.sourceTitle);
+        return r;
+    }
+
+    private List<Nature.Photo> storyPhotos;
 
     private Recipe quranLook() {
         Recipe rc = Recipe.random(c, new String[0]);

@@ -17,7 +17,14 @@ final class Prefs {
     static final String AZ_VOICE = "azVoice";
     static final String HANDLE = "handle";
     static final String Q_HANDLE = "qHandle";
-    static final String T_HANDLE = "tHandle";             // handle shown on tafsir videos
+    static final String T_HANDLE = "tHandle";
+    static final String S_HANDLE = "sHandle";             // handle shown on story videos
+    static final String S_LANG = "sLang";                 // "en" or "ar"
+    static final String S_REMIND = "sRemind";             // "yes" = daily reminder
+    static final String S_HOUR = "sHour";
+    static final String STORY_USED = "storyUsed";
+    static final String STORY_STYLE_EN = "Engaging documentary storyteller in clear English: curious, warm, with suspense and natural pauses; brisk pace.";
+    static final String STORY_STYLE_AR = "Engaging documentary storyteller in clear Modern Standard Arabic: curious, warm, with suspense and natural pauses; brisk pace. Pronounce every haraka as written.";             // handle shown on tafsir videos
     static final String T_SOURCE = "tSource";
     static final String T_REC = "tRec";             // handle shown on Quran videos (separate channel)
     static final String PEXELS_KEY = "pexelsKey";

@@ -193,7 +193,7 @@ final class Nature {
     }
 
     /** Decodes and centre-crops to a 9:16 bitmap a bit larger than the video, for the slow zoom. */
-    private static Bitmap load(File f) {
+    static Bitmap load(File f) {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(f.getAbsolutePath(), o);

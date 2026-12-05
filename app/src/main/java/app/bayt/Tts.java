@@ -37,19 +37,27 @@ final class Tts {
 
     /** @param poetry true for verses (recitation style), false for intro/meaning (narration style) */
     static Pcm speak(Context c, String a, String b, boolean poetry) throws Exception {
+        return speak(c, a, b, poetry, Prefs.s(c, poetry ? Prefs.GEM_POETRY_STYLE : Prefs.GEM_NARRATION_STYLE), "ar");
+    }
+
+    /** Story narration in English or Arabic. */
+    static Pcm story(Context c, String text, String lang) throws Exception {
+        return speak(c, text, "", false, lang.equals("ar") ? Prefs.STORY_STYLE_AR : Prefs.STORY_STYLE_EN, lang);
+    }
+
+    private static Pcm speak(Context c, String a, String b, boolean poetry, String style, String lang) throws Exception {
         String engine = Prefs.s(c, Prefs.ENGINE);
         String id = engine + "|" + (engine.equals("azure")
-                ? Prefs.s(c, Prefs.AZ_VOICE)
-                : Prefs.s(c, Prefs.GEM_TTS_MODEL) + "|" + Prefs.s(c, Prefs.GEM_VOICE) + "|"
-                  + Prefs.s(c, poetry ? Prefs.GEM_POETRY_STYLE : Prefs.GEM_NARRATION_STYLE))
-                + "|" + poetry + "|" + a + "|" + b;
+                ? azVoice(c, lang)
+                : Prefs.s(c, Prefs.GEM_TTS_MODEL) + "|" + Prefs.s(c, Prefs.GEM_VOICE) + "|" + style)
+                + "|" + poetry + "|" + lang + "|" + a + "|" + b;
         File dir = new File(c.getCacheDir(), "tts");
         dir.mkdirs();
         File f = new File(dir, Util.sha1(id) + ".pcm");
         if (f.exists() && f.length() > 8) {
             try { return read(f); } catch (Exception ignored) { }
         }
-        Pcm p = engine.equals("azure") ? azure(c, a, b, poetry) : gemini(c, a, b, poetry);
+        Pcm p = engine.equals("azure") ? azure(c, a, b, poetry, lang) : gemini(c, a, b, style);
         if (p.s.length < p.rate / 5) throw new Exception("The voice service returned almost no audio.");
         write(f, p);
         return p;
@@ -57,11 +65,14 @@ final class Tts {
 
     // ---------------- Gemini ----------------
 
-    private static Pcm gemini(Context c, String a, String b, boolean poetry) throws Exception {
+    private static String azVoice(Context c, String lang) {
+        return lang.equals("ar") ? Prefs.s(c, Prefs.AZ_VOICE) : "en-US-AndrewMultilingualNeural";
+    }
+
+    private static Pcm gemini(Context c, String a, String b, String style) throws Exception {
         String key = Prefs.s(c, Prefs.GEM_KEY);
         if (key.isEmpty()) throw new Exception("Add your Gemini API key in Settings.");
         String text = b == null || b.isEmpty() ? a : a + " <short pause> " + b;
-        String style = Prefs.s(c, poetry ? Prefs.GEM_POETRY_STYLE : Prefs.GEM_NARRATION_STYLE);
 
         JSONObject body = new JSONObject()
             .put("model", Prefs.s(c, Prefs.GEM_TTS_MODEL))
@@ -126,11 +137,11 @@ final class Tts {
 
     // ---------------- Azure ----------------
 
-    private static Pcm azure(Context c, String a, String b, boolean poetry) throws Exception {
+    private static Pcm azure(Context c, String a, String b, boolean poetry, String langCode) throws Exception {
         String key = Prefs.s(c, Prefs.AZ_KEY);
         if (key.isEmpty()) throw new Exception("Add your Azure Speech key in Settings.");
         String region = Prefs.s(c, Prefs.AZ_REGION).toLowerCase().replaceAll("\\s+", "");
-        String voice = Prefs.s(c, Prefs.AZ_VOICE);
+        String voice = azVoice(c, langCode);
         String lang = voice.length() >= 5 ? voice.substring(0, 5) : "ar-SA";
         String rate = poetry ? "-8%" : "-4%";
         StringBuilder ssml = new StringBuilder();

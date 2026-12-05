@@ -70,14 +70,14 @@ final class Renderer {
         this.handle = handle == null ? "" : handle.trim();
         this.rnd = new Random(rc.seed);
         quran = poem.isQuran();
-        Typeface vt = quran ? quranFont(c) : loadFont(c, rc.font);
+        Typeface vt = quran ? quranFont(c) : poem.story ? loadFont(c, "ElMessiri.ttf") : loadFont(c, rc.font);
         verseTf = vt == null ? Typeface.SERIF : vt;
         Typeface bt = loadFont(c, "Amiri-Regular.ttf");
         bodyTf = bt == null ? Typeface.SERIF : bt;
-        fontScale = quran ? 1f : scaleFor(rc.font);
+        fontScale = quran || poem.story ? 1f : scaleFor(rc.font);
         buildBackground();
         buildOverlays();
-        verseSize = quran ? Q_SIZE : pickVerseSize();
+        verseSize = quran ? Q_SIZE : poem.story ? 60 : pickVerseSize();
     }
 
     // ---------------- Quran
@@ -302,13 +302,15 @@ final class Renderer {
         for (int si = 0; si < tl.segs.size(); si++) {
             Timeline.Seg s = tl.segs.get(si);
             if (t < s.showStart || t > s.showEnd + 0.4) continue;
-            float in = si == 0 ? 1f : Util.ease((t - s.showStart) / 0.45);   // first verse is there on frame one
-            float out = 1f - Util.ease((t - s.showEnd) / 0.38);
+            boolean quick = s.type == Timeline.STORY;    // subtitles switch fast, without overlapping
+            float in = si == 0 ? 1f : Util.ease((t - s.showStart) / (quick ? 0.1 : 0.45));   // first verse is there on frame one
+            float out = 1f - Util.ease((t - s.showEnd) / (quick ? 0.08 : 0.38));
             float alpha = Math.min(in, out);
             if (alpha <= 0.001f) continue;
             if (s.type == Timeline.VERSE) drawVerse(c, s, t, alpha);
             else if (s.type == Timeline.HOOK) drawHook(c, s, t, alpha);
             else if (s.type == Timeline.TAFSIR) drawTafsir(c, s, t, alpha);
+            else if (s.type == Timeline.STORY) drawStory(c, s, t, alpha);
             else drawMeaning(c, s, t, alpha);
         }
         drawHandle(c, t);
@@ -346,18 +348,45 @@ final class Renderer {
                 new int[]{0x8C000000, 0x59000000, 0x8C000000, 0xB3000000}, new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP));
     }
 
-    private void drawPhoto(Canvas c, double t) {
-        double T = Math.max(1, tl.total);
-        float k = (float) (t / T);
-        float z = zoomFrom + (zoomTo - zoomFrom) * Util.ease(k);
-        Bitmap b = photo.bitmap;
+    /** Several photos (stories): each gets an equal share of the video, with a soft cross-fade between them. */
+    java.util.List<Nature.Photo> gallery;
+
+    void setGallery(java.util.List<Nature.Photo> g) {
+        gallery = g;
+        setPhoto(g.get(0));
+    }
+
+    private void kenBurns(Canvas c, Bitmap b, float k, int alpha, int idx) {
+        boolean in = (idx % 2 == 0) == (zoomTo > zoomFrom);
+        float z = in ? 1f + 0.1f * Util.ease(k) : 1.1f - 0.1f * Util.ease(k);
+        float dir = idx % 2 == 0 ? 1f : -1f;
         float base = Math.max((float) W / b.getWidth(), (float) H / b.getHeight());
         float sc = base * z;
         m.reset();
         m.postTranslate(-b.getWidth() / 2f, -b.getHeight() / 2f);
         m.postScale(sc, sc);
-        m.postTranslate(W / 2f + panX * (k - 0.5f), H / 2f + panY * (k - 0.5f));
+        m.postTranslate(W / 2f + dir * panX * (k - 0.5f), H / 2f + panY * (k - 0.5f));
+        bmpPaint.setAlpha(alpha);
         c.drawBitmap(b, m, bmpPaint);
+        bmpPaint.setAlpha(255);
+    }
+
+    private void drawPhoto(Canvas c, double t) {
+        double T = Math.max(1, tl.total);
+        if (gallery != null && gallery.size() > 1) {
+            int n = gallery.size();
+            double f = t / T * n;
+            int i = Math.min(n - 1, (int) f);
+            float frac = (float) (f - i);
+            kenBurns(c, gallery.get(i).bitmap, frac, 255, i);
+            double fadeLen = 0.8 * n / T;   // 0.8 s cross-fade
+            if (i + 1 < n && frac > 1 - fadeLen) {
+                float a = (float) ((frac - (1 - fadeLen)) / fadeLen);
+                kenBurns(c, gallery.get(i + 1).bitmap, 0f, (int) (255 * Util.ease(a)), i + 1);
+            }
+        } else {
+            kenBurns(c, photo.bitmap, (float) (t / T), 255, 0);
+        }
         c.drawRect(0, 0, W, H, shade);
         if (overlay == 0) {          // drifting mist
             bmpPaint.setColorFilter(new PorterDuffColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN));
@@ -530,7 +559,7 @@ final class Renderer {
         else tp.setShadowLayer(10f, 0, 3f, 0xAA000000);
         l = StaticLayout.Builder.obtain(text, 0, text.length(), tp, (int) width)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL)
                 .setLineSpacing(0, spacing)
                 .setIncludePad(true)
                 .build();
@@ -642,6 +671,23 @@ final class Renderer {
         float top = Math.max(H * 0.52f, ayatTop + pinnedAyat().getHeight() + 60);
         float rv = (float) ((t - s.showStart) / 0.6);
         drawText(c, l, top, alpha, Util.clamp(rv), Recipe.A_FADE);
+    }
+
+    // ---------------- Stories: big subtitles on a soft dark box, in English or Arabic
+    private final Paint boxPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private void drawStory(Canvas c, Timeline.Seg s, double t, float alpha) {
+        if (s.index >= poem.spoken.size()) return;
+        StaticLayout l = layout(poem.spoken.get(s.index), verseTf, 60, 0xFFFFFFFF, MAX_W, 1.25f);
+        float top = H * 0.56f - l.getHeight() / 2f;
+        float minL = Float.MAX_VALUE, maxR = 0;
+        for (int i = 0; i < l.getLineCount(); i++) { minL = Math.min(minL, l.getLineLeft(i)); maxR = Math.max(maxR, l.getLineRight(i)); }
+        float x = CX - l.getWidth() / 2f;
+        float in = Util.ease((t - s.showStart) / 0.25);
+        boxPaint.setColor(0x000000);
+        boxPaint.setAlpha((int) (150 * alpha * in));
+        c.drawRoundRect(x + minL - 34, top - 22, x + maxR + 34, top + l.getHeight() + 22, 26, 26, boxPaint);
+        drawText(c, l, top, alpha, Util.clamp((t - s.showStart) / 0.25), Recipe.A_SCALE);
     }
 
     private void drawHook(Canvas c, Timeline.Seg s, double t, float alpha) {
