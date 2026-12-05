@@ -59,7 +59,7 @@ final class Net {
             try (OutputStream o = c.getOutputStream()) { o.write(body); }
         } else {
             c.setRequestMethod("GET");
-            c.setRequestProperty("User-Agent", "Bayt");
+            if (!headers.containsKey("User-Agent")) c.setRequestProperty("User-Agent", "Bayt");
         }
         int code = c.getResponseCode();
         InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();

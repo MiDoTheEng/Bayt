@@ -238,12 +238,7 @@ public class MainActivity extends Activity {
         (natureOn ? bNature : bClassic).setChecked(true);
         bgGroup.setOnCheckedChangeListener((g2, id) -> Prefs.put(this, Prefs.Q_BG, id == bNature.getId() ? "nature" : "classic"));
         bgc.addView(bgGroup);
-        if (Prefs.s(this, Prefs.PEXELS_KEY).isEmpty()) {
-            TextView need = label("Nature scenes need a free Pexels key — tap here to add it in Settings. Until then, classic designs are used.", 13, AMBER);
-            need.setPadding(0, dp(6), 0, 0);
-            need.setOnClickListener(v -> showSettings());
-            bgc.addView(need);
-        }
+        bgc.addView(label("Photos come from Wikimedia Commons' featured pictures — free, no key needed. The photographer is credited in the description.", 12, MUTE));
         col.addView(bgc);
 
         col.addView(btn("Make the video", true, v -> {
@@ -743,9 +738,8 @@ public class MainActivity extends Activity {
         EditText qHandle = plain("Quran channel handle (shown on Quran videos)", Prefs.s(this, Prefs.Q_HANDLE));
         ch.addView(qHandle);
         gap(ch, 8);
-        ch.addView(label("Pexels key for Quran nature scenes (free): pexels.com/api → sign up → Your API key. "
-                + "The photographer is credited in the description automatically.", 13, MUTE));
-        EditText pexels = plain("Pexels API key", Prefs.s(this, Prefs.PEXELS_KEY));
+        ch.addView(label("Optional: a Pexels key adds more nature photos for Quran videos (they work without it).", 13, MUTE));
+        EditText pexels = plain("Pexels API key (optional)", Prefs.s(this, Prefs.PEXELS_KEY));
         ch.addView(pexels);
         gap(ch, 8);
         ch.addView(label("Background sound (made fresh for each video — never copyrighted music)", 13, MUTE));

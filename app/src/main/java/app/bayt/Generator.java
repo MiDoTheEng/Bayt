@@ -211,7 +211,7 @@ final class Generator {
         Recipe rc = Recipe.random(c, new String[0]);
         if (rc.anim == Recipe.A_WIPE) rc.anim = Recipe.A_FADE;
         poem.description = poem.description.replaceAll("\\n\\nالصورة:.*$", "");
-        if (Prefs.s(c, Prefs.Q_BG, "nature").equals("nature") && !Prefs.s(c, Prefs.PEXELS_KEY).isEmpty()) {
+        if (Prefs.s(c, Prefs.Q_BG, "nature").equals("nature")) {
             status("Finding a nature scene…", 0.33f);
             try {
                 naturePhoto = Nature.fetch(c, new Random(rc.seed));
@@ -219,7 +219,7 @@ final class Generator {
                 rc.text = 0xFFFFFFFF;
                 rc.accent = 0xFFF3D9A4;
                 if (!naturePhoto.photographer.isEmpty())
-                    poem.description += "\n\nالصورة: " + naturePhoto.photographer + " — Pexels";
+                    poem.description += "\n\nالصورة: " + naturePhoto.photographer;
             } catch (Exception e) {
                 naturePhoto = null;   // fall back to a classic design
                 status("No nature photo right now — using a classic design…", 0.33f);
