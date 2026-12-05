@@ -19,6 +19,7 @@ final class Poem {
     String adIssue = "";
     int tashkeelKept = 0;       // hemistichs where the AI changed a word, so we kept the original
     boolean checked = false;
+    int verified = -1;          // -1 pasted by you, 1 wording found on Wikisource/Wikipedia, 0 not found
     int quranSurah = 0, quranFrom = 0, quranTo = 0;   // set for Quran videos
 
     boolean isQuran() { return quranSurah > 0; }
@@ -129,6 +130,7 @@ final class Poem {
              .put("title", title).put("description", description)
              .put("tags", new org.json.JSONArray(tags)).put("adSafe", adSafe).put("adIssue", adIssue);
             if (deathYear != null) j.put("deathYear", deathYear.intValue());
+            j.put("verified", verified);
             if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo);
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
                         .put("srcText", sourceText);
@@ -157,6 +159,7 @@ final class Poem {
         p.adSafe = j.optBoolean("adSafe", true);
         p.adIssue = j.optString("adIssue", "");
         if (j.has("deathYear")) p.deathYear = j.optInt("deathYear");
+        p.verified = j.optInt("verified", -1);
         p.quranSurah = j.optInt("qs", 0);
         p.quranFrom = j.optInt("qf", 0);
         p.quranTo = j.optInt("qt", 0);

@@ -145,6 +145,50 @@ public class MainActivity extends Activity {
         col.addView(engineLine());
         gap(col, 14);
 
+        LinearLayout pick = card();
+        pick.addView(label("Let Bayt pick a poem", 17, GOLD));
+        pick.addView(label("Choose what you want; Bayt finds famous verses and the poet, and checks the wording on Wikisource.", 13, MUTE));
+        gap(pick, 8);
+        pick.addView(label("Theme", 13, MUTE));
+        Spinner thS = spinner(Finder.THEMES, Prefs.s(this, Prefs.P_THEME, Finder.THEMES[0]));
+        pick.addView(thS);
+        gap(pick, 6);
+        pick.addView(label("Era", 13, MUTE));
+        Spinner erS = spinner(Finder.ERAS, Prefs.s(this, Prefs.P_ERA, Finder.ERAS[0]));
+        pick.addView(erS);
+        gap(pick, 6);
+        pick.addView(label("Poet", 13, MUTE));
+        Spinner poS = spinner(Finder.POETS, Prefs.s(this, Prefs.P_POET, Finder.POETS[0]));
+        pick.addView(poS);
+        gap(pick, 6);
+        pick.addView(label("How many verses", 13, MUTE));
+        String[] counts = {"1", "2", "3", "4"};
+        Spinner coS = spinner(counts, Prefs.s(this, Prefs.P_COUNT, "2"));
+        pick.addView(coS);
+        gap(pick, 10);
+        pick.addView(btn("Find a poem", true, v -> {
+            if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) { toast("Add your Gemini API key first."); showSettings(); return; }
+            String th = (String) thS.getSelectedItem(), er = (String) erS.getSelectedItem(), po = (String) poS.getSelectedItem();
+            int n = coS.getSelectedItemPosition() + 1;
+            Prefs.put(this, Prefs.P_THEME, th);
+            Prefs.put(this, Prefs.P_ERA, er);
+            Prefs.put(this, Prefs.P_POET, po);
+            Prefs.put(this, Prefs.P_COUNT, String.valueOf(n));
+            showBusy("Finding " + (n == 1 ? "a verse" : n + " verses") + " and checking the wording…");
+            ex.submit(() -> {
+                try {
+                    Poem found = Finder.find(this, th, er, po, n);
+                    ui.post(() -> runCheck(found));
+                } catch (Exception e) {
+                    ui.post(() -> { showCompose(); error(e); });
+                }
+            });
+        }));
+        col.addView(pick);
+        gap(col, 6);
+        col.addView(label("Or paste your own", 15, GOLD));
+        gap(col, 6);
+
         EditText poemF = field("الصق الأبيات هنا — كل شطر في سطر، أو الشطران في سطر واحد بينهما ***", true, 9);
         poemF.setText(Prefs.s(this, Prefs.DRAFT, ""));
         col.addView(poemF);
@@ -634,6 +678,10 @@ public class MainActivity extends Activity {
         int today = Generator.madeToday(this);
         if (today >= 2)
             safe.addView(status(AMBER, "You've made " + today + " different Shorts today. 1–2 a day keeps the channel looking hand-made, not mass-produced."));
+        if (poem.verified == 1)
+            safe.addView(status(GREEN, "Wording checked: these verses were found word for word on Arabic Wikisource/Wikipedia."));
+        else if (poem.verified == 0)
+            safe.addView(status(AMBER, "Couldn't confirm the exact wording online. Check the verses against Diwan before publishing — or press Find a poem again."));
         if (poem.tashkeelKept > 0)
             safe.addView(status(AMBER, "In " + poem.tashkeelKept + " place(s) the AI tried to change a word, so your original text was kept there. Add the harakat yourself if you can."));
         safe.addView(status(GREEN, "Originality: every Short ends with the spoken meaning, and gets a new look and new background sound."));
