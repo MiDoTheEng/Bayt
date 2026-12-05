@@ -21,6 +21,9 @@ final class Poem {
     boolean checked = false;
     int verified = -1;          // -1 pasted by you, 1 wording found on Wikisource/Wikipedia, 0 not found
     int quranSurah = 0, quranFrom = 0, quranTo = 0;   // set for Quran videos
+    String reciter = "";                 // EveryAyah folder
+    int startWord = 0, startOffsetMs = 0;          // continue inside a long ayah
+    String pieces = "";                  // exact pieces used (JSON), so History can remake the same video
 
     boolean isQuran() { return quranSurah > 0; }
 
@@ -131,7 +134,8 @@ final class Poem {
              .put("tags", new org.json.JSONArray(tags)).put("adSafe", adSafe).put("adIssue", adIssue);
             if (deathYear != null) j.put("deathYear", deathYear.intValue());
             j.put("verified", verified);
-            if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo);
+            if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo)
+                    .put("rc", reciter).put("qw", startWord).put("qo", startOffsetMs).put("qp", pieces);
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
                         .put("srcText", sourceText);
             if (tafsir) j.put("tf", true).put("rec", withRecitation).put("src", tafsirSource)
@@ -163,6 +167,10 @@ final class Poem {
         p.quranSurah = j.optInt("qs", 0);
         p.quranFrom = j.optInt("qf", 0);
         p.quranTo = j.optInt("qt", 0);
+        p.reciter = j.optString("rc", "");
+        p.startWord = j.optInt("qw", 0);
+        p.startOffsetMs = j.optInt("qo", 0);
+        p.pieces = j.optString("qp", "");
         p.tafsir = j.optBoolean("tf", false);
         p.story = j.optBoolean("sty", false);
         p.lang = j.optString("lang", "en");

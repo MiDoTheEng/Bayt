@@ -259,30 +259,61 @@ public class MainActivity extends Activity {
         LinearLayout col = page("Bayt  ·  بيت", true);
         col.addView(modeSwitch("quran"));
         gap(col, 12);
-        col.addView(label("Pick a surah and the ayat. Bayt uses Sheikh Al-Minshawi's real Murattal recitation and the "
-                + "Uthmani text, and builds a calm scene timed to his voice. No AI and no tokens: it's free.", 14, MUTE));
+        col.addView(label("Pick a reciter. Each reciter continues from where his last video stopped, so you go through the Quran "
+                + "in order — every video is up to 59 seconds. Real recitations and Uthmani text: no AI, no tokens.", 14, MUTE));
         gap(col, 14);
 
         LinearLayout cv = card();
+        cv.addView(label("Reciter", 13, MUTE));
+        String[] rnames = new String[Quran.RECITERS.length];
+        for (int i = 0; i < rnames.length; i++) rnames[i] = Quran.RECITERS[i][1];
+        Spinner reciter = spinner(rnames, "");
+        reciter.setSelection(Quran.reciterIndex(Quran.currentReciter(this)));
+        cv.addView(reciter);
+        gap(cv, 10);
         cv.addView(label("Surah", 13, MUTE));
         String[] names = new String[114];
         for (int i = 0; i < 114; i++) names[i] = (i + 1) + ".  " + Quran.NAMES[i] + "   (" + Quran.COUNTS[i] + " ayat)";
         Spinner surah = spinner(names, "");
-        int saved = 1;
-        try { saved = Integer.parseInt(Prefs.s(this, Prefs.Q_SURAH, "1")); } catch (Exception ignored) { }
-        surah.setSelection(Math.max(0, Math.min(113, saved - 1)));
         cv.addView(surah);
         gap(cv, 10);
         cv.addView(label("Start from ayah", 13, MUTE));
         EditText from = field("1", false, 1);
         from.setInputType(InputType.TYPE_CLASS_NUMBER);
-        from.setText(Prefs.s(this, Prefs.Q_FROM, "1"));
         cv.addView(from);
         gap(cv, 6);
-        cv.addView(label("Bayt continues with the next ayat until the video reaches 59 seconds (it never cuts an ayah in the middle).", 12, MUTE));
-        gap(cv, 8);
-        cv.addView(label("Reciter: Sheikh Mohamed Siddiq Al-Minshawi · Murattal", 13, GOLD));
+        TextView where = label("", 13, GOLD, arabic);
+        cv.addView(where);
+        cv.addView(label("Whole ayat are added until 59 seconds. If the next ayah is too long, the video stops at a pause inside it "
+                + "(a waqf sign when possible) and the next video starts from that word.", 12, MUTE));
         col.addView(cv);
+
+        final int[][] saved = new int[1][];
+        Runnable load = () -> {
+            String folder = Quran.RECITERS[reciter.getSelectedItemPosition()][0];
+            int[] pos = Quran.position(this, folder);
+            saved[0] = pos;
+            if (pos != null) {
+                surah.setSelection(pos[0] - 1);
+                from.setText(String.valueOf(pos[1]));
+                where.setText("يكمل من حيث توقف: " + Quran.surahTitle(pos[0]) + "، الآية " + Quran.digits(pos[1])
+                        + (pos[2] > 0 ? " (من منتصفها)" : ""));
+            } else {
+                surah.setSelection(0);
+                from.setText("1");
+                where.setText("أول مرة مع هذا القارئ — يبدأ من حيث تختار.");
+            }
+        };
+        load.run();
+        reciter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            boolean first = true;
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View vw, int pos, long id) {
+                if (first) { first = false; return; }
+                Prefs.put(MainActivity.this, Prefs.Q_RECITER, Quran.RECITERS[pos][0]);
+                load.run();
+            }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
 
         LinearLayout bgc = card();
         bgc.addView(label("Background", 13, MUTE));
@@ -301,13 +332,19 @@ public class MainActivity extends Activity {
         col.addView(btn("Make the video", true, v -> {
             int s = surah.getSelectedItemPosition() + 1;
             int max = Quran.COUNTS[s - 1];
-            int a, b;
+            int a;
             try { a = Integer.parseInt(from.getText().toString().trim()); } catch (Exception e) { toast("Enter the first ayah number."); return; }
             if (a < 1 || a > max) { toast(Quran.surahTitle(s) + " has " + max + " ayat."); return; }
-            Prefs.put(this, Prefs.Q_SURAH, String.valueOf(s));
-            Prefs.put(this, Prefs.Q_FROM, String.valueOf(a));
+            String folder = Quran.RECITERS[reciter.getSelectedItemPosition()][0];
+            Prefs.put(this, Prefs.Q_RECITER, folder);
             poem = Quran.spec(s, a, a);
+            poem.reciter = folder;
             poem.quranTo = 0;   // decided by the 59-second limit
+            int[] pos = saved[0];
+            if (pos != null && pos[0] == s && pos[1] == a) {   // continuing inside a long ayah
+                poem.startWord = pos[2];
+                poem.startOffsetMs = pos[3];
+            }
             startGenerate();
         }));
         gap(col, 10);

@@ -191,52 +191,196 @@ final class Generator {
 
     /** Quran: Al-Minshawi's own recitation, never sped up, no background sound. */
     static final double QURAN_MAX = 59.0;
+    private static final double GAP = 0.45, LEAD = 0.15, TAIL = 1.2;
+
+    /** One stretch of recitation: an ayah (or part of it, from word w0 to w1) or the basmala. */
+    static final class Piece {
+        int s, a, w0, w1;      // w1 = -1: to the end of the ayah
+        double t0, t1;         // seconds inside the (trimmed) recording; t1 = -1: to the end
+        boolean basmala;
+
+        JSONObject json() throws Exception {
+            return new JSONObject().put("s", s).put("a", a).put("w0", w0).put("w1", w1).put("t0", t0).put("t1", t1).put("b", basmala);
+        }
+
+        static Piece of(JSONObject j) {
+            Piece p = new Piece();
+            p.s = j.optInt("s"); p.a = j.optInt("a"); p.w0 = j.optInt("w0"); p.w1 = j.optInt("w1", -1);
+            p.t0 = j.optDouble("t0", 0); p.t1 = j.optDouble("t1", -1); p.basmala = j.optBoolean("b");
+            return p;
+        }
+    }
+
+    private int[] nextPos;   // where this reciter continues next time (saved after the video is made)
 
     private Result runQuran() throws Exception {
         poem.verses.clear();
-        if (poem.quranTo <= 0) fitToLimit();
+        String folder = poem.reciter.isEmpty() ? Quran.RECITERS[0][0] : poem.reciter;
+        List<Piece> pieces = new ArrayList<>();
+        boolean fresh = poem.pieces.isEmpty();
+        if (fresh) {
+            pieces = plan(folder);
+            JSONArray arr = new JSONArray();
+            for (Piece p : pieces) arr.put(p.json());
+            poem.pieces = arr.toString();
+        } else {
+            JSONArray arr = new JSONArray(poem.pieces);
+            for (int i = 0; i < arr.length(); i++) pieces.add(Piece.of(arr.getJSONObject(i)));
+        }
         Recipe rc = quranLook();
         Timeline tl = new Timeline();
         List<float[]> placed = new ArrayList<>();
         List<Double> starts = new ArrayList<>();
-        double t = addRecitation(poem.quranSurah, poem.quranFrom, poem.quranTo, Quran.needsBasmala(poem.quranSurah, poem.quranFrom),
-                tl, placed, starts, 0.15, 0.02f, 0.32f);
-        return finishQuran(rc, tl, placed, starts, Math.min(QURAN_MAX, t - 0.45 + 1.2), Prefs.s(c, Prefs.Q_HANDLE));
+        double t = addPieces(folder, pieces, tl, placed, starts, LEAD, 0.12f, 0.32f);
+        Result r = finishQuran(rc, tl, placed, starts, Math.min(QURAN_MAX, t - GAP + TAIL), Prefs.s(c, Prefs.Q_HANDLE));
+        if (fresh && nextPos != null) Quran.savePosition(c, folder, nextPos[0], nextPos[1], nextPos[2], nextPos[3]);
+        return r;
     }
 
     /**
-     * Starting from the chosen ayah, adds ayat one by one while the whole video stays within 59 seconds
-     * (recordings are cached, so the second pass doesn't download them again).
+     * From the start position, takes whole ayat while the video stays within 59 seconds. If the next ayah doesn't fit,
+     * it stops inside it at a pause (preferably a waqf sign) and remembers that word for next time.
      */
-    private void fitToLimit() throws Exception {
-        int s = poem.quranSurah, from = poem.quranFrom, max = Quran.COUNTS[s - 1];
-        double used = 0.15 + 1.2;
-        boolean first = true;
-        if (Quran.needsBasmala(s, from)) {
-            status("Downloading the basmala…", 0.01f);
-            used += qclip(Quran.audio(c, 1, 1)).length / (double) AudioTools.SR;
-            first = false;
-        }
-        int a = from;
-        while (a <= max) {
+    private List<Piece> plan(String folder) throws Exception {
+        int s = poem.quranSurah, a = poem.quranFrom, w = poem.startWord;
+        double off = poem.startOffsetMs / 1000.0;
+        List<Piece> out = new ArrayList<>();
+        double used = LEAD + TAIL;
+        int lastBasmalaSurah = -1;
+        boolean partialEnd = false;
+        int endS = s, endA = a;
+        while (true) {
             checkCancel();
-            status("Measuring ayah " + a + "…", 0.01f + 0.1f * Math.min(1, (float) (used / QURAN_MAX)));
-            double len = qclip(Quran.audio(c, s, a)).length / (double) AudioTools.SR;
-            double add = len + (first ? 0 : 0.45);
-            if (used + add > QURAN_MAX) break;
-            used += add;
-            first = false;
-            a++;
+            if (a == 1 && w == 0 && Quran.needsBasmala(s, 1) && lastBasmalaSurah != s) {
+                double len = qclip(Quran.audio(c, folder, 1, 1)).length / (double) AudioTools.SR;
+                double gap = out.isEmpty() ? 0 : GAP;
+                if (used + gap + len > QURAN_MAX) break;
+                Piece b = new Piece();
+                b.s = s; b.a = 1; b.w1 = -1; b.t1 = -1; b.basmala = true;
+                out.add(b);
+                used += gap + len;
+                lastBasmalaSurah = s;
+            }
+            status("Measuring " + Quran.surahTitle(s) + " " + a + "…", 0.01f + 0.1f * Math.min(1, (float) (used / QURAN_MAX)));
+            float[] x = qclip(Quran.audio(c, folder, s, a));
+            double len = x.length / (double) AudioTools.SR;
+            double gap = out.isEmpty() ? 0 : GAP;
+            double remain = len - off;
+            if (used + gap + remain <= QURAN_MAX) {
+                Piece p = new Piece();
+                p.s = s; p.a = a; p.w0 = w; p.w1 = -1; p.t0 = off; p.t1 = -1;
+                out.add(p);
+                used += gap + remain;
+                endS = s; endA = a;
+                w = 0; off = 0;
+                a++;
+                if (a > Quran.COUNTS[s - 1]) { s = s % 114 + 1; a = 1; }
+                continue;
+            }
+            // the ayah doesn't fit whole: cut it at a pause if there's useful room
+            double avail = QURAN_MAX - used - gap;
+            if (avail >= 2.5) {
+                double[] cut = cutInside(x, Quran.text(c, s, a), w, off, avail);
+                if (cut != null) {
+                    Piece p = new Piece();
+                    p.s = s; p.a = a; p.w0 = w; p.w1 = (int) cut[0]; p.t0 = off; p.t1 = cut[1];
+                    out.add(p);
+                    endS = s; endA = a;
+                    partialEnd = true;
+                    w = (int) cut[0];
+                    off = cut[1];
+                }
+            }
+            break;
         }
-        if (a == from) {
-            double len = qclip(Quran.audio(c, s, from)).length / (double) AudioTools.SR;
-            throw new Exception("Ayah " + from + " alone is " + Math.round(len) + " seconds, so it can't fit in 59 seconds. Choose another ayah.");
+        Piece first = null;
+        for (Piece p : out) if (!p.basmala) { first = p; break; }
+        if (first == null) throw new Exception("Couldn't fit any recitation into 59 seconds from this ayah. Try the next ayah.");
+        nextPos = new int[]{s, a, w, (int) Math.round(off * 1000)};
+        poem.quranSurah = first.s;
+        poem.quranFrom = first.a;
+        poem.quranTo = endA;
+        Quran.describe(poem, first.s, first.a, endS, endA, partialEnd);
+        return out;
+    }
+
+    /** Finds where to stop inside an ayah: {word index, seconds}. Prefers waqf signs, then any pause between words. */
+    private double[] cutInside(float[] x, String text, int w0, double off, double avail) {
+        String[] tok = text.trim().split("\\s+");
+        int n = tok.length;
+        if (n - w0 < 3) return null;
+        int[] cum = new int[n + 1];
+        for (int i = 0; i < n; i++) cum[i + 1] = cum[i] + Poem.key(tok[i]).length();
+        double len = x.length / (double) AudioTools.SR;
+        double span = Math.max(1, cum[n] - cum[w0]);
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = n - 1; i > w0 + 1; i--) {
+                boolean waqf = tok[i - 1].matches(".*[\\u06D6-\\u06DC]$");
+                if (pass == 0 && !waqf) continue;
+                double est = off + (len - off) * (cum[i] - cum[w0]) / span;
+                int e = (int) (est * AudioTools.SR), win = (int) (1.2 * AudioTools.SR);
+                double at = AudioTools.nearestPause(x, e - win, e + win, e) / (double) AudioTools.SR;
+                if (at - off <= avail && at - off >= 2.0) return new double[]{i, at};
+            }
         }
-        Poem fresh = Quran.spec(s, from, a - 1);
-        poem.quranTo = a - 1;
-        poem.title = fresh.title;
-        poem.description = fresh.description;
-        poem.tags = fresh.tags;
+        return null;
+    }
+
+    /** Adds the pieces' audio and on-screen text (split into screen-sized parts at the reciter's pauses). */
+    private double addPieces(String folder, List<Piece> pieces, Timeline tl, List<float[]> placed, List<Double> starts,
+                             double t, float p0, float p1) throws Exception {
+        for (int pi = 0; pi < pieces.size(); pi++) {
+            checkCancel();
+            Piece pc = pieces.get(pi);
+            status("Preparing the recitation " + (pi + 1) + " of " + pieces.size() + "…", p0 + (p1 - p0) * pi / pieces.size());
+            float[] full = qclip(pc.basmala ? Quran.audio(c, folder, 1, 1) : Quran.audio(c, folder, pc.s, pc.a));
+            int i0 = (int) Math.max(0, Math.min(full.length, pc.t0 * AudioTools.SR));
+            int i1 = pc.t1 < 0 ? full.length : (int) Math.max(i0, Math.min(full.length, pc.t1 * AudioTools.SR));
+            float[] x = java.util.Arrays.copyOfRange(full, i0, i1);
+            if (x.length < AudioTools.SR / 4) continue;
+            int fade = Math.min(x.length / 4, AudioTools.SR / 20);   // soft edges on cuts: no clicks
+            if (pc.t0 > 0) for (int k = 0; k < fade; k++) x[k] *= (float) k / fade;
+            if (pc.t1 >= 0) for (int k = 0; k < fade; k++) x[x.length - 1 - k] *= (float) k / fade;
+
+            String text;
+            if (pc.basmala) text = Quran.BASMALA;
+            else {
+                String[] tok = Quran.text(c, pc.s, pc.a).trim().split("\\s+");
+                int w1 = pc.w1 < 0 ? tok.length : Math.min(tok.length, pc.w1);
+                StringBuilder b = new StringBuilder();
+                for (int k = Math.max(0, pc.w0); k < w1; k++) { if (b.length() > 0) b.append(' '); b.append(tok[k]); }
+                text = b.toString();
+                if (pc.w1 < 0) text += " ﴿" + Quran.digits(pc.a) + "﴾";
+            }
+            List<String> parts = Renderer.chunk(c, text);
+            int letters = 0;
+            for (String p : parts) letters += Math.max(1, Poem.key(p).length());
+            int prevCut = 0, acc = 0;
+            for (int k = 0; k < parts.size(); k++) {
+                acc += Math.max(1, Poem.key(parts.get(k)).length());
+                int cut;
+                if (k == parts.size() - 1) cut = x.length;
+                else {
+                    int target = (int) ((long) x.length * acc / letters);
+                    int span = x.length / 8;
+                    cut = AudioTools.nearestPause(x, target - span, target + span, target);
+                    cut = Math.max(prevCut + AudioTools.SR / 2, Math.min(x.length - AudioTools.SR / 2, cut));
+                }
+                Timeline.Seg sg = new Timeline.Seg();
+                sg.type = Timeline.VERSE;
+                sg.index = poem.verses.size();
+                sg.start = t + (double) prevCut / AudioTools.SR;
+                sg.end = t + (double) cut / AudioTools.SR;
+                sg.split = sg.end;
+                tl.segs.add(sg);
+                poem.verses.add(new Poem.Verse(parts.get(k), ""));
+                prevCut = cut;
+            }
+            placed.add(x);
+            starts.add(t);
+            t += (double) x.length / AudioTools.SR + GAP;
+        }
+        return t;
     }
 
     /** Tafsir: (optional recitation) then the explanation, narrated by the AI voice, with the ayat on screen. */
@@ -356,57 +500,13 @@ final class Generator {
         return rc;
     }
 
-    /** Adds Al-Minshawi's recitation of the ayat (split into screen-sized parts at his pauses). Returns the time after it. */
+    /** Whole ayat from..to (used by Tafsir), with the selected reciter. */
     private double addRecitation(int s, int from, int to, boolean basmala, Timeline tl, List<float[]> placed, List<Double> starts,
                                  double t, float p0, float p1) throws Exception {
-        List<float[]> clips = new ArrayList<>();
-        List<String> texts = new ArrayList<>();
-        int total = to - from + 1 + (basmala ? 1 : 0), done = 0;
-        if (basmala) {
-            status("Downloading the basmala…", p0);
-            clips.add(qclip(Quran.audio(c, 1, 1)));
-            texts.add(Quran.BASMALA);
-            done++;
-        }
-        for (int a = from; a <= to; a++) {
-            checkCancel();
-            status("Downloading ayah " + a + " (" + (done + 1) + " of " + total + ")…", p0 + (p1 - p0) * done / total);
-            String tx = Quran.text(c, s, a) + " \uFD3F" + Quran.digits(a) + "\uFD3E";
-            clips.add(qclip(Quran.audio(c, s, a)));
-            texts.add(tx);
-            done++;
-        }
-        for (int i = 0; i < clips.size(); i++) {
-            float[] x = clips.get(i);
-            List<String> parts = Renderer.chunk(c, texts.get(i));
-            int letters = 0;
-            for (String p : parts) letters += Math.max(1, Poem.key(p).length());
-            int prevCut = 0, acc = 0;
-            for (int k = 0; k < parts.size(); k++) {
-                acc += Math.max(1, Poem.key(parts.get(k)).length());
-                int cut;
-                if (k == parts.size() - 1) cut = x.length;
-                else {
-                    int target = (int) ((long) x.length * acc / letters);
-                    int span = x.length / 8;
-                    cut = AudioTools.nearestPause(x, target - span, target + span, target);
-                    cut = Math.max(prevCut + AudioTools.SR / 2, Math.min(x.length - AudioTools.SR / 2, cut));
-                }
-                Timeline.Seg sg = new Timeline.Seg();
-                sg.type = Timeline.VERSE;
-                sg.index = poem.verses.size();
-                sg.start = t + (double) prevCut / AudioTools.SR;
-                sg.end = t + (double) cut / AudioTools.SR;
-                sg.split = sg.end;
-                tl.segs.add(sg);
-                poem.verses.add(new Poem.Verse(parts.get(k), ""));
-                prevCut = cut;
-            }
-            placed.add(x);
-            starts.add(t);
-            t += (double) x.length / AudioTools.SR + 0.45;
-        }
-        return t;
+        List<Piece> pieces = new ArrayList<>();
+        if (basmala) { Piece b = new Piece(); b.s = s; b.a = 1; b.w1 = -1; b.t1 = -1; b.basmala = true; pieces.add(b); }
+        for (int a = from; a <= to; a++) { Piece p = new Piece(); p.s = s; p.a = a; p.w1 = -1; p.t1 = -1; pieces.add(p); }
+        return addPieces(Quran.currentReciter(c), pieces, tl, placed, starts, t, p0, p1);
     }
 
     private Result finishQuran(Recipe rc, Timeline tl, List<float[]> placed, List<Double> starts, double totalSec, String handle)

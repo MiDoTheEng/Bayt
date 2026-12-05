@@ -22,7 +22,50 @@ import java.util.HashMap;
  */
 final class Quran {
     static final String RECITER = "الشيخ محمد صدّيق المنشاوي";
-    static final String AUDIO_BASE = "https://everyayah.com/data/Minshawy_Murattal_128kbps/";
+    static final String AUDIO_ROOT = "https://everyayah.com/data/";
+
+    // {EveryAyah folder, Arabic name, short name for titles}
+    static final String[][] RECITERS = {
+        {"Minshawy_Murattal_128kbps", "الشيخ محمد صدّيق المنشاوي", "المنشاوي"},
+        {"Abdul_Basit_Murattal_192kbps", "الشيخ عبد الباسط عبد الصمد", "عبد الباسط"},
+        {"Husary_128kbps", "الشيخ محمود خليل الحصري", "الحصري"},
+        {"Alafasy_128kbps", "الشيخ مشاري راشد العفاسي", "العفاسي"},
+        {"Abdurrahmaan_As-Sudais_192kbps", "الشيخ عبد الرحمن السديس", "السديس"},
+        {"Saood_ash-Shuraym_128kbps", "الشيخ سعود الشريم", "الشريم"},
+        {"MaherAlMuaiqly128kbps", "الشيخ ماهر المعيقلي", "المعيقلي"},
+        {"Ghamadi_40kbps", "الشيخ سعد الغامدي", "الغامدي"},
+        {"Yasser_Ad-Dussary_128kbps", "الشيخ ياسر الدوسري", "الدوسري"},
+        {"Nasser_Alqatami_128kbps", "الشيخ ناصر القطامي", "القطامي"},
+        {"Abu_Bakr_Ash-Shaatree_128kbps", "الشيخ أبو بكر الشاطري", "الشاطري"},
+        {"Hani_Rifai_192kbps", "الشيخ هاني الرفاعي", "الرفاعي"},
+        {"Muhammad_Ayyoub_128kbps", "الشيخ محمد أيوب", "محمد أيوب"},
+        {"Hudhaify_128kbps", "الشيخ علي الحذيفي", "الحذيفي"},
+        {"Mohammad_al_Tablaway_128kbps", "الشيخ محمد محمود الطبلاوي", "الطبلاوي"},
+        {"Muhammad_Jibreel_128kbps", "الشيخ محمد جبريل", "محمد جبريل"},
+        {"Ahmed_ibn_Ali_al-Ajamy_128kbps_ketaballah.net", "الشيخ أحمد العجمي", "العجمي"},
+        {"Fares_Abbad_64kbps", "الشيخ فارس عباد", "فارس عباد"},
+        {"Ali_Jaber_64kbps", "الشيخ علي جابر", "علي جابر"}};
+
+    static int reciterIndex(String folder) {
+        for (int i = 0; i < RECITERS.length; i++) if (RECITERS[i][0].equals(folder)) return i;
+        return 0;
+    }
+
+    static String currentReciter(Context c) { return RECITERS[reciterIndex(Prefs.s(c, Prefs.Q_RECITER, RECITERS[0][0]))][0]; }
+
+    /** Where this reciter stopped last time: {surah, ayah, word, offset in ms}. */
+    static int[] position(Context c, String folder) {
+        try {
+            String[] p = Prefs.s(c, "qpos_" + folder, "").split(",");
+            return new int[]{Integer.parseInt(p[0]), Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3])};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static void savePosition(Context c, String folder, int s, int a, int w, int offMs) {
+        Prefs.put(c, "qpos_" + folder, s + "," + a + "," + w + "," + offMs);
+    }
     static final String BASMALA = "بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ";
 
     static final String[] NAMES = {"الفاتحة", "البقرة", "آل عمران", "النساء", "المائدة", "الأنعام", "الأعراف", "الأنفال",
@@ -79,13 +122,15 @@ final class Quran {
     }
 
     /** Al-Minshawi's recitation of one ayah, decoded to PCM. */
-    static Tts.Pcm audio(Context c, int s, int a) throws Exception {
-        File dir = new File(c.getFilesDir(), "quran/minshawi");
+    static Tts.Pcm audio(Context c, int s, int a) throws Exception { return audio(c, RECITERS[0][0], s, a); }
+
+    static Tts.Pcm audio(Context c, String folder, int s, int a) throws Exception {
+        File dir = new File(c.getFilesDir(), folder.startsWith("Minshawy") ? "quran/minshawi" : "quran/" + folder);
         dir.mkdirs();
         String name = String.format(java.util.Locale.US, "%03d%03d.mp3", s, a);
         File f = new File(dir, name);
         if (!f.exists() || f.length() < 1000) {
-            byte[] mp3 = Net.get(AUDIO_BASE + name, new HashMap<>());
+            byte[] mp3 = Net.get(AUDIO_ROOT + folder + "/" + name, new HashMap<>());
             File tmp = new File(dir, name + ".part");
             try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(mp3); }
             if (!tmp.renameTo(f)) throw new Exception("Could not save the recitation.");
@@ -177,16 +222,27 @@ final class Quran {
         p.quranSurah = s;
         p.quranFrom = from;
         p.quranTo = to;
-        p.poet = surahTitle(s);
-        p.era = "تلاوة " + RECITER;
-        String range = from == to ? "الآية " + digits(from) : "الآيات " + digits(from) + "–" + digits(to);
-        p.title = surahTitle(s) + " | " + range + " | المنشاوي";
-        p.description = "تلاوة خاشعة لفضيلة " + RECITER + " (مرتّل)\n" + surahTitle(s) + "، " + range;
-        p.tags.add("قرآن_كريم");
-        p.tags.add("المنشاوي");
-        p.tags.add(surahTitle(s).replace(' ', '_'));
-        p.tags.add("تلاوة");
+        p.reciter = RECITERS[0][0];
+        describe(p, s, from, s, to, false);
         p.checked = true;
         return p;
+    }
+
+    /** Title, header and description for a range that may cross into the next surah or end mid-ayah. */
+    static void describe(Poem p, int s0, int a0, int s1, int a1, boolean partialEnd) {
+        String[] r = RECITERS[reciterIndex(p.reciter)];
+        p.poet = surahTitle(s0);
+        p.era = "تلاوة " + r[1];
+        String range;
+        if (s0 == s1) range = a0 == a1 ? "الآية " + digits(a0) : "الآيات " + digits(a0) + "–" + digits(a1);
+        else range = "من الآية " + digits(a0) + " إلى " + surahTitle(s1) + " " + digits(a1);
+        if (partialEnd) range += " (جزء)";
+        p.title = surahTitle(s0) + " | " + range + " | " + r[2];
+        p.description = "تلاوة خاشعة لفضيلة " + r[1] + " (مرتّل)\n" + surahTitle(s0) + "، " + range;
+        p.tags.clear();
+        p.tags.add("قرآن_كريم");
+        p.tags.add(r[2].replace(' ', '_'));
+        p.tags.add(surahTitle(s0).replace(' ', '_'));
+        p.tags.add("تلاوة");
     }
 }

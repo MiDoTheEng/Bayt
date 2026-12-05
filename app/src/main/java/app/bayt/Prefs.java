@@ -33,6 +33,7 @@ final class Prefs {
     static final String MODE = "mode";
     static final String P_THEME = "pTheme", P_ERA = "pEra", P_POET = "pPoet", P_COUNT = "pCount";                    // "poetry" or "quran"
     static final String Q_SURAH = "qSurah", Q_FROM = "qFrom", Q_TO = "qTo";
+    static final String Q_RECITER = "qReciter";
     static final String AMBIENCE = "ambience";          // "none", "wind", "drone"
     static final String DRAFT = "draft";
     static final String DRAFT_POET = "draftPoet";
