@@ -125,8 +125,11 @@ public class MainActivity extends Activity {
     // ================================================================== screens
 
     private void showCompose() {
+        if (Prefs.s(this, Prefs.MODE, "poetry").equals("quran")) { showQuran(); return; }
         screen = "compose";
         LinearLayout col = page("Bayt  ·  بيت", true);
+        col.addView(modeSwitch(false));
+        gap(col, 12);
         col.addView(label("Paste a poem from Diwan, or share it to Bayt. Bayt checks it, adds the tashkeel and "
                 + "the meaning, then makes a unique, monetization-safe Short.", 14, MUTE));
         gap(col, 10);
@@ -169,6 +172,82 @@ public class MainActivity extends Activity {
             showCompose();
         })));
         col.addView(row);
+    }
+
+    private View modeSwitch(boolean quran) {
+        LinearLayout r = row();
+        Button a = btn("Poetry  ·  شعر", !quran, v -> { Prefs.put(this, Prefs.MODE, "poetry"); showCompose(); });
+        Button b = btn("Quran  ·  قرآن", quran, v -> { Prefs.put(this, Prefs.MODE, "quran"); showCompose(); });
+        r.addView(weight(a));
+        gapH(r, 8);
+        r.addView(weight(b));
+        return r;
+    }
+
+    private void showQuran() {
+        screen = "compose";
+        LinearLayout col = page("Bayt  ·  بيت", true);
+        col.addView(modeSwitch(true));
+        gap(col, 12);
+        col.addView(label("Pick a surah and the ayat. Bayt uses Sheikh Al-Minshawi's real Murattal recitation and the "
+                + "Uthmani text, and builds a calm scene timed to his voice. No AI and no tokens: it's free.", 14, MUTE));
+        gap(col, 14);
+
+        LinearLayout cv = card();
+        cv.addView(label("Surah", 13, MUTE));
+        String[] names = new String[114];
+        for (int i = 0; i < 114; i++) names[i] = (i + 1) + ".  " + Quran.NAMES[i] + "   (" + Quran.COUNTS[i] + " ayat)";
+        Spinner surah = spinner(names, "");
+        int saved = 1;
+        try { saved = Integer.parseInt(Prefs.s(this, Prefs.Q_SURAH, "1")); } catch (Exception ignored) { }
+        surah.setSelection(Math.max(0, Math.min(113, saved - 1)));
+        cv.addView(surah);
+        gap(cv, 10);
+        LinearLayout r = row();
+        EditText from = field("From ayah", false, 1);
+        from.setInputType(InputType.TYPE_CLASS_NUMBER);
+        from.setText(Prefs.s(this, Prefs.Q_FROM, "1"));
+        EditText to = field("To ayah", false, 1);
+        to.setInputType(InputType.TYPE_CLASS_NUMBER);
+        to.setText(Prefs.s(this, Prefs.Q_TO, ""));
+        LinearLayout fa = new LinearLayout(this);
+        fa.setOrientation(LinearLayout.VERTICAL);
+        fa.addView(label("From ayah", 13, MUTE));
+        fa.addView(from);
+        LinearLayout fb = new LinearLayout(this);
+        fb.setOrientation(LinearLayout.VERTICAL);
+        fb.addView(label("To ayah (empty = just one)", 13, MUTE));
+        fb.addView(to);
+        r.addView(weight(fa));
+        gapH(r, 10);
+        r.addView(weight(fb));
+        cv.addView(r);
+        gap(cv, 8);
+        cv.addView(label("Reciter: Sheikh Mohamed Siddiq Al-Minshawi · Murattal", 13, GOLD));
+        col.addView(cv);
+
+        col.addView(btn("Make the video", true, v -> {
+            int s = surah.getSelectedItemPosition() + 1;
+            int max = Quran.COUNTS[s - 1];
+            int a, b;
+            try { a = Integer.parseInt(from.getText().toString().trim()); } catch (Exception e) { toast("Enter the first ayah number."); return; }
+            String ts = to.getText().toString().trim();
+            try { b = ts.isEmpty() ? a : Integer.parseInt(ts); } catch (Exception e) { toast("Check the last ayah number."); return; }
+            if (a < 1 || a > max) { toast(Quran.surahTitle(s) + " has " + max + " ayat."); return; }
+            if (b < a || b > max) { toast("The last ayah must be between " + a + " and " + max + "."); return; }
+            if (b - a + 1 > 25) { toast("Choose 25 ayat or fewer — a Short must stay under 3 minutes."); return; }
+            Prefs.put(this, Prefs.Q_SURAH, String.valueOf(s));
+            Prefs.put(this, Prefs.Q_FROM, String.valueOf(a));
+            Prefs.put(this, Prefs.Q_TO, ts);
+            poem = Quran.spec(s, a, b);
+            startGenerate();
+        }));
+        gap(col, 10);
+        col.addView(btn("History", false, v -> showLibrary()));
+        gap(col, 14);
+        LinearLayout note = card();
+        note.addView(label("Post these on your separate Quran channel, not the poetry channel, so the poetry channel's monetization stays safe.", 13, MUTE));
+        col.addView(note);
     }
 
     private void runCheck(Poem p) {
@@ -357,9 +436,9 @@ public class MainActivity extends Activity {
                 Generator.Result r = g.run();
                 ui.post(() -> { done(); showResult(r.uri, r.title, r.description, r.seconds, false); });
             } catch (InterruptedException e) {
-                ui.post(() -> { done(); toast("Cancelled."); showReview(); });
+                ui.post(() -> { done(); toast("Cancelled."); if (poem.isQuran()) showCompose(); else showReview(); });
             } catch (Throwable e) {
-                ui.post(() -> { done(); showReview(); error(e); });
+                ui.post(() -> { done(); if (poem.isQuran()) showCompose(); else showReview(); error(e); });
             }
         });
     }
@@ -417,7 +496,7 @@ public class MainActivity extends Activity {
         if (poem != null && poem.checked && !poem.verses.isEmpty()) {
             col.addView(btn(fromHistory ? "Make it again (new look)" : "Another look (same voice, free)", false, v -> startGenerate()));
             gap(col, 8);
-            if (fromHistory) {
+            if (fromHistory && !poem.isQuran()) {
                 col.addView(btn("Edit the poem and captions", false, v -> showReview()));
                 gap(col, 8);
             }
@@ -430,7 +509,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.DRAFT_POET, "");
             showCompose();
         }));
-        if (!fromHistory) {
+        if (!fromHistory && (poem == null || !poem.isQuran())) {
             gap(col, 14);
             LinearLayout tips = card();
             tips.addView(label("Before you upload", 15, GOLD));
@@ -618,6 +697,9 @@ public class MainActivity extends Activity {
         EditText handle = plain("Channel handle shown on the video, e.g. @bayt_poetry", Prefs.s(this, Prefs.HANDLE));
         ch.addView(handle);
         gap(ch, 8);
+        EditText qHandle = plain("Quran channel handle (shown on Quran videos)", Prefs.s(this, Prefs.Q_HANDLE));
+        ch.addView(qHandle);
+        gap(ch, 8);
         ch.addView(label("Background sound (made fresh for each video — never copyrighted music)", 13, MUTE));
         RadioGroup amb = new RadioGroup(this);
         RadioButton aDrone = radio("Warm drone"), aWind = radio("Soft wind"), aNone = radio("Voice only");
@@ -641,6 +723,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.AZ_REGION, aReg.getText().toString());
             Prefs.put(this, Prefs.AZ_VOICE, (String) aVoice.getSelectedItem());
             Prefs.put(this, Prefs.HANDLE, handle.getText().toString());
+            Prefs.put(this, Prefs.Q_HANDLE, qHandle.getText().toString());
             Prefs.put(this, Prefs.AMBIENCE, aWind.isChecked() ? "wind" : aNone.isChecked() ? "none" : "drone");
         };
 

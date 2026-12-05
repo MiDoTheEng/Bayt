@@ -32,6 +32,10 @@ final class Net {
     }
 
     /** Retries automatically when the server is busy (503 / 429 / 5xx / timeout): waits 2, 5, then 10 seconds. */
+    static byte[] get(String url, Map<String, String> headers) throws IOException {
+        return post(url, headers, null);
+    }
+
     static byte[] post(String url, Map<String, String> headers, byte[] body) throws IOException {
         long[] waits = {2000, 5000, 10000};
         for (int attempt = 0; ; attempt++) {
@@ -48,10 +52,15 @@ final class Net {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(30000);
         c.setReadTimeout(240000);
-        c.setDoOutput(true);
-        c.setRequestMethod("POST");
         for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
-        try (OutputStream o = c.getOutputStream()) { o.write(body); }
+        if (body != null) {
+            c.setDoOutput(true);
+            c.setRequestMethod("POST");
+            try (OutputStream o = c.getOutputStream()) { o.write(body); }
+        } else {
+            c.setRequestMethod("GET");
+            c.setRequestProperty("User-Agent", "Bayt");
+        }
         int code = c.getResponseCode();
         InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
         byte[] data = in == null ? new byte[0] : readAll(in);

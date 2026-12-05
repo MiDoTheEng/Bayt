@@ -16,6 +16,9 @@ final class Prefs {
     static final String AZ_REGION = "azRegion";
     static final String AZ_VOICE = "azVoice";
     static final String HANDLE = "handle";
+    static final String Q_HANDLE = "qHandle";             // handle shown on Quran videos (separate channel)
+    static final String MODE = "mode";                    // "poetry" or "quran"
+    static final String Q_SURAH = "qSurah", Q_FROM = "qFrom", Q_TO = "qTo";
     static final String AMBIENCE = "ambience";          // "none", "wind", "drone"
     static final String DRAFT = "draft";
     static final String DRAFT_POET = "draftPoet";

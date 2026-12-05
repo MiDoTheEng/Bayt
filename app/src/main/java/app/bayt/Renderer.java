@@ -63,14 +63,73 @@ final class Renderer {
         this.poem = poem;
         this.handle = handle == null ? "" : handle.trim();
         this.rnd = new Random(rc.seed);
-        Typeface vt = loadFont(c, rc.font);
+        quran = poem.isQuran();
+        Typeface vt = quran ? quranFont(c) : loadFont(c, rc.font);
         verseTf = vt == null ? Typeface.SERIF : vt;
         Typeface bt = loadFont(c, "Amiri-Regular.ttf");
         bodyTf = bt == null ? Typeface.SERIF : bt;
-        fontScale = scaleFor(rc.font);
+        fontScale = quran ? 1f : scaleFor(rc.font);
         buildBackground();
         buildOverlays();
-        verseSize = pickVerseSize();
+        verseSize = quran ? Q_SIZE : pickVerseSize();
+    }
+
+    // ---------------- Quran
+    static final float Q_SIZE = 68f;
+    static final int Q_MAX_LINES = 5;
+    private final boolean quran;
+
+    static Typeface quranFont(Context c) {
+        try { return Typeface.createFromAsset(c.getAssets(), "quran/AmiriQuran-Regular.ttf"); } catch (Exception e) { return null; }
+    }
+
+    private static StaticLayout quranLayout(String text, Typeface tf, int color) {
+        TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+        tp.setTypeface(tf);
+        tp.setTextSize(Q_SIZE);
+        tp.setColor(color);
+        return StaticLayout.Builder.obtain(text, 0, text.length(), tp, (int) MAX_W)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setLineSpacing(0, 1.7f)
+                .setIncludePad(true)
+                .build();
+    }
+
+    /** Splits a long ayah into screen-sized parts (whole words, at most 5 lines each). */
+    static java.util.List<String> chunk(Context c, String text) {
+        Typeface tf = quranFont(c);
+        if (tf == null) tf = Typeface.SERIF;
+        java.util.List<String> out = new java.util.ArrayList<>();
+        String[] w = text.trim().split("\\s+");
+        StringBuilder cur = new StringBuilder();
+        for (String word : w) {
+            String trial = cur.length() == 0 ? word : cur + " " + word;
+            if (cur.length() > 0 && quranLayout(trial, tf, 0xFFFFFFFF).getLineCount() > Q_MAX_LINES) {
+                out.add(cur.toString());
+                cur = new StringBuilder(word);
+            } else {
+                cur = new StringBuilder(trial);
+            }
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        // don't leave a tiny last part: move a few words back if needed
+        if (out.size() > 1) {
+            String last = out.get(out.size() - 1);
+            if (last.split("\\s+").length <= 2) {
+                String prev = out.get(out.size() - 2);
+                String[] pw = prev.split("\\s+");
+                if (pw.length > 4) {
+                    int move = Math.min(3, pw.length / 3);
+                    StringBuilder a = new StringBuilder(), b = new StringBuilder();
+                    for (int i = 0; i < pw.length - move; i++) { if (a.length() > 0) a.append(' '); a.append(pw[i]); }
+                    for (int i = pw.length - move; i < pw.length; i++) { if (b.length() > 0) b.append(' '); b.append(pw[i]); }
+                    out.set(out.size() - 2, a.toString());
+                    out.set(out.size() - 1, b + " " + last);
+                }
+            }
+        }
+        return out;
     }
 
     static Typeface loadFont(Context c, String name) {
@@ -428,7 +487,7 @@ final class Renderer {
 
     private void drawVerse(Canvas c, Timeline.Seg s, double t, float alpha) {
         Poem.Verse v = poem.verses.get(s.index);
-        StaticLayout la = layout(v.a, verseTf, verseSize, rc.text, MAX_W, 1.22f);
+        StaticLayout la = layout(v.a, verseTf, verseSize, rc.text, MAX_W, quran ? 1.7f : 1.22f);
         StaticLayout lb = v.b.isEmpty() ? null : layout(v.b, verseTf, verseSize, rc.text, MAX_W, 1.22f);
         float gap = verseSize * 0.55f;
         float blockH = la.getHeight() + (lb == null ? 0 : gap + lb.getHeight());
@@ -437,7 +496,7 @@ final class Renderer {
         double aEnd = lb == null ? s.end : s.split;
         float ra = (float) ((t - s.start + 0.15) / Math.max(0.3, (aEnd - s.start) * 0.88));
         if (t > s.end) ra = 1f;
-        drawText(c, la, top, alpha, Util.clamp(ra), rc.anim);
+        drawText(c, la, top, alpha, Util.clamp(ra), quran && rc.anim == Recipe.A_WIPE ? Recipe.A_FADE : rc.anim);
         if (lb != null) {
             float yMid = top + la.getHeight() + gap / 2f;
             float rb = (float) ((t - s.split + 0.1) / Math.max(0.3, (s.end - s.split) * 0.88));

@@ -154,6 +154,23 @@ final class AudioTools {
         return best * win;
     }
 
+    /** The quietest moment (a reciter's breath) near `target`, searched between lo and hi (sample indexes). */
+    static int nearestPause(float[] x, int lo, int hi, int target) {
+        int win = SR / 50;
+        lo = Math.max(0, lo);
+        hi = Math.min(x.length - win, hi);
+        if (hi <= lo) return target;
+        int best = target;
+        double bestScore = Double.MAX_VALUE;
+        for (int p = lo; p <= hi; p += win / 2) {
+            double s = 0;
+            for (int i = p; i < p + win * 3 && i < x.length; i++) s += x[i] * x[i];
+            double score = s * (1.0 + 2.0 * Math.abs(p - target) / (double) Math.max(1, hi - lo));
+            if (score < bestScore) { bestScore = score; best = p + win; }
+        }
+        return best;
+    }
+
     /** Original background sound, generated fresh for every video (no copyrighted music, ever). */
     static float[] ambience(String type, int n, long seed) {
         float[] o = new float[n];

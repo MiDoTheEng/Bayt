@@ -52,6 +52,7 @@ final class Generator {
     }
 
     Result run() throws Exception {
+        if (poem.isQuran()) return runQuran();
         // ---- 1. voice
         List<float[]> clips = new ArrayList<>();
         List<Integer> types = new ArrayList<>();
@@ -118,7 +119,13 @@ final class Generator {
             int off = (int) (tl.segs.get(i).start * AudioTools.SR);
             for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
         }
-        String amb = Prefs.s(c, Prefs.AMBIENCE);
+        return produce(rc, tl, mix, Prefs.s(c, Prefs.AMBIENCE), Prefs.s(c, Prefs.HANDLE));
+    }
+
+    /** Ambience, AAC, frames, MP4, save. Shared by poetry and Quran. */
+    private Result produce(Recipe rc, Timeline tl, float[] mix, String amb, String handle) throws Exception {
+        double total = tl.total;
+        int n = mix.length;
         float[] bg = AudioTools.ambience(amb, n, rc.seed);
         float level = amb.equals("wind") ? 0.05f : 0.045f;
         int fadeIn = AudioTools.SR, fadeOut = (int) (AudioTools.SR * 1.3);
@@ -136,7 +143,7 @@ final class Generator {
         // ---- 4. video
         File out = new File(c.getCacheDir(), "render.mp4");
         if (out.exists()) out.delete();
-        Renderer rd = new Renderer(c, rc, tl, poem, Prefs.s(c, Prefs.HANDLE));
+        Renderer rd = new Renderer(c, rc, tl, poem, handle);
         Bitmap frame = Bitmap.createBitmap(Renderer.W, Renderer.H, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(frame);
         int frames = (int) Math.ceil(total * FPS);
@@ -175,6 +182,89 @@ final class Generator {
         addHistory(c, poem, res);
         status("Done", 1f);
         return res;
+    }
+
+    /** Quran: Al-Minshawi's own recitation, never sped up, no background sound. */
+    private Result runQuran() throws Exception {
+        int s = poem.quranSurah, from = poem.quranFrom, to = poem.quranTo;
+        poem.verses.clear();
+        List<float[]> clips = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        int total = to - from + 1 + (Quran.needsBasmala(s, from) ? 1 : 0), done = 0;
+        if (Quran.needsBasmala(s, from)) {
+            status("Downloading the basmala…", 0.02f);
+            clips.add(qclip(Quran.audio(c, 1, 1)));
+            texts.add(Quran.BASMALA);
+            done++;
+        }
+        for (int a = from; a <= to; a++) {
+            checkCancel();
+            status("Downloading ayah " + a + " (" + (done + 1) + " of " + total + ")…", 0.02f + 0.3f * done / total);
+            String t = Quran.text(c, s, a) + " \uFD3F" + Quran.digits(a) + "\uFD3E";
+            clips.add(qclip(Quran.audio(c, s, a)));
+            texts.add(t);
+            done++;
+        }
+
+        Recipe rc = Recipe.random(c, new String[0]);
+        if (rc.anim == Recipe.A_WIPE) rc.anim = Recipe.A_FADE;
+        Timeline tl = new Timeline();
+        double t = 0.15;
+        List<float[]> placed = new ArrayList<>();
+        List<Double> starts = new ArrayList<>();
+        for (int i = 0; i < clips.size(); i++) {
+            float[] x = clips.get(i);
+            List<String> parts = Renderer.chunk(c, texts.get(i));
+            int letters = 0;
+            for (String p : parts) letters += Math.max(1, Poem.key(p).length());
+            int prevCut = 0, acc = 0;
+            for (int k = 0; k < parts.size(); k++) {
+                acc += Math.max(1, Poem.key(parts.get(k)).length());
+                int cut;
+                if (k == parts.size() - 1) cut = x.length;
+                else {
+                    int target = (int) ((long) x.length * acc / letters);
+                    int span = x.length / 8;
+                    cut = AudioTools.nearestPause(x, target - span, target + span, target);
+                    cut = Math.max(prevCut + AudioTools.SR / 2, Math.min(x.length - AudioTools.SR / 2, cut));
+                }
+                Timeline.Seg sg = new Timeline.Seg();
+                sg.type = Timeline.VERSE;
+                sg.index = poem.verses.size();
+                sg.start = t + (double) prevCut / AudioTools.SR;
+                sg.end = t + (double) cut / AudioTools.SR;
+                sg.split = sg.end;
+                tl.segs.add(sg);
+                poem.verses.add(new Poem.Verse(parts.get(k), ""));
+                prevCut = cut;
+            }
+            placed.add(x);
+            starts.add(t);
+            t += (double) x.length / AudioTools.SR;
+            if (i + 1 < clips.size()) t += 0.45;
+        }
+        double totalSec = t + 1.2;
+        if (totalSec > MAX_SECONDS)
+            throw new Exception("These ayat are " + (int) totalSec + " seconds — too long for a Short (max about 3 minutes). Choose fewer ayat.");
+        tl.finish(totalSec);
+
+        checkCancel();
+        status("Preparing the sound…", 0.34f);
+        int n = (int) (totalSec * AudioTools.SR);
+        float[] mix = new float[n];
+        for (int i = 0; i < placed.size(); i++) {
+            float[] x = placed.get(i);
+            int off = (int) (starts.get(i) * AudioTools.SR);
+            for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
+        }
+        String handle = Prefs.s(c, Prefs.Q_HANDLE);
+        return produce(rc, tl, mix, "none", handle);
+    }
+
+    private float[] qclip(Tts.Pcm p) {
+        float[] x = AudioTools.trim(AudioTools.toFloat(p));
+        AudioTools.normalize(x);
+        return x;
     }
 
     private float[] clip(Tts.Pcm p) {

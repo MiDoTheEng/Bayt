@@ -19,6 +19,9 @@ final class Poem {
     String adIssue = "";
     int tashkeelKept = 0;       // hemistichs where the AI changed a word, so we kept the original
     boolean checked = false;
+    int quranSurah = 0, quranFrom = 0, quranTo = 0;   // set for Quran videos
+
+    boolean isQuran() { return quranSurah > 0; }
 
     // separators people use between the two halves of a verse
     private static final Pattern SEP = Pattern.compile(
@@ -81,7 +84,10 @@ final class Poem {
         return b.toString();
     }
 
-    String id() { return Util.sha1(textKey()).substring(0, 16); }
+    String id() {
+        if (isQuran()) return "q" + quranSurah + "_" + quranFrom + "_" + quranTo;
+        return Util.sha1(textKey()).substring(0, 16);
+    }
 
     int wordCount(String s) {
         if (s == null || s.trim().isEmpty()) return 0;
@@ -108,6 +114,7 @@ final class Poem {
              .put("title", title).put("description", description)
              .put("tags", new org.json.JSONArray(tags)).put("adSafe", adSafe).put("adIssue", adIssue);
             if (deathYear != null) j.put("deathYear", deathYear.intValue());
+            if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo);
             return j;
         } catch (Exception e) {
             return new org.json.JSONObject();
@@ -131,6 +138,9 @@ final class Poem {
         p.adSafe = j.optBoolean("adSafe", true);
         p.adIssue = j.optString("adIssue", "");
         if (j.has("deathYear")) p.deathYear = j.optInt("deathYear");
+        p.quranSurah = j.optInt("qs", 0);
+        p.quranFrom = j.optInt("qf", 0);
+        p.quranTo = j.optInt("qt", 0);
         p.checked = true;
         return p;
     }
