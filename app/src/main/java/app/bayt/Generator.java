@@ -363,8 +363,8 @@ final class Generator {
             List<List<String>> trParts = new ArrayList<>();
             for (String ed : poem.translations) {
                 try {
-                    String full = pc.basmala ? Quran.translation(c, ed, 1, 1) : Quran.translation(c, ed, pc.s, pc.a);
-                    String[] tw = full.trim().split("\\s+");
+                    String trText = pc.basmala ? Quran.translation(c, ed, 1, 1) : Quran.translation(c, ed, pc.s, pc.a);
+                    String[] tw = trText.trim().split("\\s+");
                     double f0 = 0, f1 = 1;
                     if (!pc.basmala && (pc.w0 > 0 || pc.w1 >= 0)) {
                         String[] at = Quran.text(c, pc.s, pc.a).trim().split("\\s+");
