@@ -291,8 +291,11 @@ final class Generator {
                     out.add(p);
                     endS = s; endA = a;
                     partialEnd = true;
-                    w = (int) cut[0];
-                    off = cut[1];
+                    // next video starts from the following ayah (the rest of this one is skipped)
+                    w = 0;
+                    off = 0;
+                    a++;
+                    if (a > Quran.COUNTS[s - 1]) { s = s % 114 + 1; a = 1; }
                 }
             }
             break;
