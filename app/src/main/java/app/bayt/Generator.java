@@ -67,12 +67,14 @@ final class Generator {
             clips.add(clip(Tts.speak(c, poem.hook, "", false)));
             types.add(Timeline.HOOK);
         }
+        // all verses in one recording (same delivery for every verse), then cut into verses at the pauses
+        List<float[]> verseClips = silent ? null : poemClips();
         for (int i = 0; i < poem.verses.size(); i++) {
             checkCancel();
             status("Reciting verse " + (i + 1) + " of " + poem.verses.size() + "…", 0.02f + 0.3f * done++ / steps);
             Poem.Verse v = poem.verses.get(i);
             clips.add(silent ? silence(readSeconds(v.a) + (v.b.isEmpty() ? 0 : 0.6 + readSeconds(v.b)))
-                    : AudioTools.stretch(clip(Tts.speak(c, v.a, v.b, true)), Prefs.speed(c)));
+                    : verseClips.get(i));
             types.add(Timeline.VERSE);
         }
         checkCancel();
@@ -575,6 +577,35 @@ final class Generator {
         float[] x = AudioTools.trim(AudioTools.toFloat(p));
         AudioTools.normalize(x);
         return x;
+    }
+
+    /** Records the whole poem at once and splits it into one clip per verse at the longest pauses. */
+    private List<float[]> poemClips() throws Exception {
+        status("Reciting the verses…", 0.05f);
+        List<Poem.Verse> vs = poem.verses;
+        float[] all = clip(Tts.speakPoem(c, vs));
+        List<float[]> out = new ArrayList<>();
+        if (vs.size() == 1) { out.add(AudioTools.stretch(all, Prefs.speed(c))); return out; }
+        int total = 0;
+        int[] cum = new int[vs.size() + 1];
+        for (int i = 0; i < vs.size(); i++) {
+            cum[i + 1] = cum[i] + Math.max(1, Poem.key(vs.get(i).a).length() + Poem.key(vs.get(i).b).length());
+        }
+        total = cum[vs.size()];
+        int prev = 0;
+        for (int i = 0; i < vs.size(); i++) {
+            int end;
+            if (i == vs.size() - 1) end = all.length;
+            else {
+                int target = (int) ((long) all.length * cum[i + 1] / total);
+                int span = all.length / Math.max(6, vs.size() * 3);
+                end = AudioTools.longestPause(all, Math.max(prev + AudioTools.SR, target - span), Math.min(all.length - AudioTools.SR, target + span), target);
+            }
+            float[] x = AudioTools.trim(java.util.Arrays.copyOfRange(all, prev, Math.max(prev + 1, end)));
+            out.add(AudioTools.stretch(x, Prefs.speed(c)));
+            prev = end;
+        }
+        return out;
     }
 
     /** Poetry without a voice: each part stays on screen for a comfortable reading time. */

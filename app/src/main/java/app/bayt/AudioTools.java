@@ -154,6 +154,36 @@ final class AudioTools {
         return best * win;
     }
 
+    /** Centre of the longest quiet stretch between lo and hi (the pause between two verses); falls back to target. */
+    static int longestPause(float[] x, int lo, int hi, int target) {
+        int win = SR / 50;
+        lo = Math.max(0, lo);
+        hi = Math.min(x.length - win, hi);
+        if (hi <= lo) return target;
+        int n = (hi - lo) / win;
+        float[] r = new float[n];
+        float mx = 0;
+        for (int w = 0; w < n; w++) {
+            double s = 0;
+            for (int i = lo + w * win; i < lo + (w + 1) * win; i++) s += x[i] * x[i];
+            r[w] = (float) Math.sqrt(s / win);
+            mx = Math.max(mx, r[w]);
+        }
+        float thr = Math.max(0.003f, mx * 0.08f);
+        int best = -1, bestLen = 0;
+        int i = 0;
+        while (i < n) {
+            if (r[i] < thr) {
+                int j = i;
+                while (j < n && r[j] < thr) j++;
+                if (j - i > bestLen) { bestLen = j - i; best = (i + j) / 2; }
+                i = j;
+            } else i++;
+        }
+        if (best < 0 || bestLen < 4) return nearestPause(x, lo, hi, target);
+        return lo + best * win;
+    }
+
     /** The quietest moment (a reciter's breath) near `target`, searched between lo and hi (sample indexes). */
     static int nearestPause(float[] x, int lo, int hi, int target) {
         int win = SR / 50;

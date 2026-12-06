@@ -36,6 +36,19 @@ final class Tts {
     private Tts() {}
 
     /** @param poetry true for verses (recitation style), false for intro/meaning (narration style) */
+    static final String HEMI = "\u2016", VERSE = "\u2042";   // break markers inside one recording
+
+    /** The whole poem in ONE recording, so every verse is read in the same voice, tone and pace. */
+    static Pcm speakPoem(Context c, java.util.List<Poem.Verse> verses) throws Exception {
+        StringBuilder t = new StringBuilder();
+        for (Poem.Verse v : verses) {
+            if (t.length() > 0) t.append(' ').append(VERSE).append(' ');
+            t.append(v.a);
+            if (!v.b.isEmpty()) t.append(' ').append(HEMI).append(' ').append(v.b);
+        }
+        return speak(c, t.toString(), "", true);
+    }
+
     static Pcm speak(Context c, String a, String b, boolean poetry) throws Exception {
         return speak(c, a, b, poetry, Prefs.s(c, poetry ? Prefs.GEM_POETRY_STYLE : Prefs.GEM_NARRATION_STYLE), "ar");
     }
@@ -73,6 +86,7 @@ final class Tts {
         String key = Prefs.s(c, Prefs.GEM_KEY);
         if (key.isEmpty()) throw new Exception("Add your Gemini API key in Settings.");
         String text = b == null || b.isEmpty() ? a : a + " <short pause> " + b;
+        text = text.replace(" " + HEMI + " ", " <short pause> ").replace(" " + VERSE + " ", "\n\n");
 
         JSONObject body = new JSONObject()
             .put("model", Prefs.s(c, Prefs.GEM_TTS_MODEL))
@@ -148,7 +162,7 @@ final class Tts {
         ssml.append("<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='").append(lang).append("'>")
             .append("<voice name='").append(voice).append("'>")
             .append("<prosody rate='").append(rate).append("'>")
-            .append(esc(a));
+            .append(esc(a).replace(" " + HEMI + " ", "<break time='650ms'/>").replace(" " + VERSE + " ", "<break time='1100ms'/>"));
         if (b != null && !b.isEmpty()) ssml.append("<break time='650ms'/>").append(esc(b));
         ssml.append("</prosody></voice></speak>");
 
