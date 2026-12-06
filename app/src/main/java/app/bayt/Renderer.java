@@ -97,7 +97,7 @@ final class Renderer {
         return StaticLayout.Builder.obtain(text, 0, text.length(), tp, (int) MAX_W)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setTextDirection(TextDirectionHeuristics.RTL)
-                .setLineSpacing(0, 1.7f)
+                .setLineSpacing(0, 1.3f)
                 .setIncludePad(true)
                 .build();
     }
@@ -611,7 +611,7 @@ final class Renderer {
 
     private void drawVerse(Canvas c, Timeline.Seg s, double t, float alpha) {
         Poem.Verse v = poem.verses.get(s.index);
-        StaticLayout la = layout(v.a, verseTf, verseSize, rc.text, MAX_W, quran ? 1.7f : 1.22f);
+        StaticLayout la = layout(v.a, verseTf, verseSize, rc.text, MAX_W, quran ? 1.3f : 1.22f);
         StaticLayout lb = v.b.isEmpty() ? null : layout(v.b, verseTf, verseSize, rc.text, MAX_W, 1.22f);
         float gap = verseSize * 0.55f;
         float blockH = la.getHeight() + (lb == null ? 0 : gap + lb.getHeight());
@@ -666,7 +666,7 @@ final class Renderer {
             ayatLayout = StaticLayout.Builder.obtain(txt, 0, txt.length(), tp, (int) MAX_W)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
                     .setTextDirection(TextDirectionHeuristics.RTL)
-                    .setLineSpacing(0, 1.6f)
+                    .setLineSpacing(0, 1.3f)
                     .setIncludePad(true)
                     .build();
             if (ayatLayout.getHeight() <= H * 0.27f || size <= 34) break;
