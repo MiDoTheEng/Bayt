@@ -422,9 +422,10 @@ final class Generator {
         rc.anim = Recipe.A_SCALE;
         poem.description = poem.description.replaceAll("\\n\\n(Photos|الصور|Photo|الصورة):[\\s\\S]*$", "");
         status("Getting photos of the story…", 0.01f);
-        List<Nature.Photo> photos = Story.images(c, poem.sourceTitle, 4);
+        List<Nature.Photo> photos = Story.images(c, poem, 5);   // pictures of the story itself — never unrelated nature
         if (photos.isEmpty()) {
-            try { photos.add(Nature.fetch(c, new Random(rc.seed))); } catch (Exception ignored) { }
+            status("No pictures found for this story — using a plain dark design…", 0.03f);
+            if (rc.style == Recipe.PARCH) rc.style = Recipe.NIGHT;
         }
         if (!photos.isEmpty()) {
             rc.style = Recipe.NATURE;

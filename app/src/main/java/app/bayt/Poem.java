@@ -39,6 +39,7 @@ final class Poem {
     boolean story = false;
     String lang = "en";
     String sourceTitle = "", sourceUrl = "";
+    List<String> imageQueries = new ArrayList<>();
 
     // separators people use between the two halves of a verse
     private static final Pattern SEP = Pattern.compile(
@@ -137,7 +138,7 @@ final class Poem {
             if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo)
                     .put("rc", reciter).put("qw", startWord).put("qo", startOffsetMs).put("qp", pieces);
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
-                        .put("srcText", sourceText);
+                        .put("srcText", sourceText).put("imgQ", new org.json.JSONArray(imageQueries));
             if (tafsir) j.put("tf", true).put("rec", withRecitation).put("src", tafsirSource)
                          .put("srcText", sourceText).put("ayat", new org.json.JSONArray(ayat));
             return j;
@@ -176,6 +177,8 @@ final class Poem {
         p.lang = j.optString("lang", "en");
         p.sourceTitle = j.optString("srcTitle", "");
         p.sourceUrl = j.optString("srcUrl", "");
+        org.json.JSONArray iq = j.optJSONArray("imgQ");
+        if (iq != null) for (int i = 0; i < iq.length(); i++) p.imageQueries.add(iq.optString(i));
         p.withRecitation = j.optBoolean("rec", false);
         p.tafsirSource = j.optString("src", "ar.muyassar");
         p.sourceText = j.optString("srcText", "");

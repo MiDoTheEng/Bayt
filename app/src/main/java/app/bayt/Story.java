@@ -137,6 +137,9 @@ final class Story {
             + "\"title\": YouTube title in " + (ar ? "Arabic" : "English") + ", max 70 characters, intriguing but honest (no false claims).\n"
             + "\"description\": 2 or 3 short lines in " + (ar ? "Arabic" : "English") + ", then a line: Source: Wikipedia — " + title + " (CC BY-SA 4.0)\n"
             + "\"hashtags\": 3 to 5 hashtags in " + (ar ? "Arabic" : "English") + " without # and without spaces.\n"
+            + "\"image_queries\": 4 short English search phrases to find REAL photos or old illustrations of this exact event on "
+            + "Wikimedia Commons: the event itself, the place and year, the main objects or buildings involved (e.g. \"Boston molasses disaster 1919\", "
+            + "\"molasses tank Boston\").\n"
             + "\"ad_safe\": false if the story is mainly about gore, many deaths, sexual content, abuse, suicide or terrorism; otherwise true.\n"
             + "\"ad_issue\": short reason if ad_safe is false, else \"\".";
         JSONObject j = gemini(c, prompt, 0.5);
@@ -157,6 +160,12 @@ final class Story {
             String x = ht.optString(i, "").replace("#", "").trim().replaceAll("\\s+", "_");
             if (!x.isEmpty()) p.tags.add(x);
         }
+        JSONArray iq = j.optJSONArray("image_queries");
+        if (iq != null) for (int i = 0; i < iq.length() && p.imageQueries.size() < 5; i++) {
+            String q = iq.optString(i, "").trim();
+            if (!q.isEmpty()) p.imageQueries.add(q);
+        }
+        p.imageQueries.add(title);
         p.checked = true;
         return p;
     }
@@ -168,34 +177,62 @@ final class Story {
         Prefs.put(c, Prefs.STORY_USED, android.text.TextUtils.join("\n", used));
     }
 
-    /** Up to 4 photos from the article itself (credited), for the background. */
-    static List<Nature.Photo> images(Context c, String title, int max) {
+    /**
+     * Up to 5 pictures that belong to the story: the article's own main image and pictures, then Wikimedia Commons
+     * searches for the event, its place and objects (queries written with the script). All credited.
+     */
+    static List<Nature.Photo> images(Context c, Poem p, int max) {
         List<Nature.Photo> out = new ArrayList<>();
+        List<String> files = new ArrayList<>();
         try {
-            JSONObject j = api("action=query&redirects=1&prop=images&imlimit=40&titles=" + URLEncoder.encode(title, "UTF-8"));
-            JSONArray pages = j.getJSONObject("query").getJSONArray("pages");
-            JSONArray ims = pages.getJSONObject(0).optJSONArray("images");
-            if (ims == null) return out;
-            List<String> files = new ArrayList<>();
-            for (int i = 0; i < ims.length(); i++) {
+            JSONObject j = api("action=query&redirects=1&prop=pageimages%7Cimages&piprop=name&imlimit=60&titles="
+                    + URLEncoder.encode(p.sourceTitle, "UTF-8"));
+            JSONObject pg = j.getJSONObject("query").getJSONArray("pages").getJSONObject(0);
+            String main = pg.optString("pageimage", "");
+            if (!main.isEmpty()) files.add("File:" + main.replace('_', ' '));
+            JSONArray ims = pg.optJSONArray("images");
+            if (ims != null) for (int i = 0; i < ims.length(); i++) {
                 String t = ims.getJSONObject(i).getString("title");
-                String low = t.toLowerCase();
-                if ((low.endsWith(".jpg") || low.endsWith(".jpeg")) && !low.contains("logo") && !low.contains("icon")) files.add(t);
+                if (photoLike(t) && !files.contains(t)) files.add(t);
             }
-            if (files.isEmpty()) return out;
-            if (files.size() > 12) files = files.subList(0, 12);
-            JSONObject info = api("action=query&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=1920"
-                    + "&iiextmetadatafilter=Artist%7CLicenseShortName&titles=" + URLEncoder.encode(android.text.TextUtils.join("|", files), "UTF-8"));
-            JSONArray ip = info.getJSONObject("query").getJSONArray("pages");
-            File dir = new File(c.getCacheDir(), "story-img");
-            dir.mkdirs();
-            for (int i = 0; i < ip.length() && out.size() < max; i++) {
-                JSONObject pg = ip.getJSONObject(i);
+        } catch (Exception ignored) { }
+        List<JSONObject> infos = new ArrayList<>();
+        try { if (!files.isEmpty()) infos.addAll(fileInfo(files.subList(0, Math.min(25, files.size())), "en.wikipedia.org")); } catch (Exception ignored) { }
+
+        List<String> queries = new ArrayList<>(p.imageQueries);
+        if (queries.isEmpty()) queries.add(p.sourceTitle);
+        for (String q : queries) {
+            if (infos.size() >= 14) break;
+            try {
+                JSONObject j = new JSONObject(new String(Net.get("https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2"
+                        + "&generator=search&gsrnamespace=6&gsrlimit=8&gsrsearch=" + URLEncoder.encode(q + " filetype:bitmap", "UTF-8")
+                        + "&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=1920&iiextmetadatafilter=Artist%7CLicenseShortName", ua()),
+                        StandardCharsets.UTF_8));
+                JSONObject qq = j.optJSONObject("query");
+                JSONArray pages = qq == null ? null : qq.optJSONArray("pages");
+                if (pages == null) continue;
+                List<JSONObject> found = new ArrayList<>();
+                for (int i = 0; i < pages.length(); i++) {
+                    JSONObject pg = pages.getJSONObject(i);
+                    if (photoLike(pg.optString("title"))) found.add(pg);
+                }
+                found.sort((x, y) -> Integer.compare(x.optInt("index", 99), y.optInt("index", 99)));   // best match first
+                infos.addAll(found.subList(0, Math.min(3, found.size())));
+            } catch (Exception ignored) { }
+        }
+
+        File dir = new File(c.getCacheDir(), "story-img");
+        dir.mkdirs();
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (JSONObject pg : infos) {
+            if (out.size() >= max) break;
+            try {
                 JSONArray ii = pg.optJSONArray("imageinfo");
                 if (ii == null || ii.length() == 0) continue;
                 JSONObject inf = ii.getJSONObject(0);
-                if (inf.optInt("width") < 800 || inf.optInt("height") < 600) continue;
+                if (inf.optInt("width") < 480 || inf.optInt("height") < 360) continue;
                 String url = inf.optInt("width") > 1920 ? inf.optString("thumburl", inf.optString("url")) : inf.optString("url");
+                if (!seen.add(url)) continue;
                 File f = new File(dir, Util.sha1(url) + ".jpg");
                 if (!f.exists() || f.length() < 1000) {
                     byte[] d = Net.get(url, ua());
@@ -215,8 +252,27 @@ final class Story {
                 if (artist.length() > 50) artist = artist.substring(0, 50);
                 ph.photographer = (artist.isEmpty() ? "Wikimedia Commons" : artist) + (lic.isEmpty() ? "" : " (" + lic + ")");
                 out.add(ph);
-            }
-        } catch (Exception ignored) { }
+            } catch (Exception ignored) { }
+        }
+        return out;
+    }
+
+    private static boolean photoLike(String title) {
+        String low = title.toLowerCase();
+        if (!(low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".png") || low.endsWith(".webp"))) return false;
+        return !low.matches(".*(logo|icon|flag of|coat of arms|map|locator|symbol|signature|seal of|commons-|wiki|edit-|question_book|ambox|disambig).*");
+    }
+
+    private static List<JSONObject> fileInfo(List<String> files, String host) throws Exception {
+        List<JSONObject> out = new ArrayList<>();
+        JSONObject info = new JSONObject(new String(Net.get("https://" + host + "/w/api.php?format=json&formatversion=2&action=query"
+                + "&prop=imageinfo&iiprop=url%7Csize%7Cextmetadata&iiurlwidth=1920&iiextmetadatafilter=Artist%7CLicenseShortName&titles="
+                + URLEncoder.encode(android.text.TextUtils.join("|", files), "UTF-8"), ua()), StandardCharsets.UTF_8));
+        JSONArray ip = info.getJSONObject("query").getJSONArray("pages");
+        // keep the article's order (main image first)
+        for (String f : files)
+            for (int i = 0; i < ip.length(); i++)
+                if (ip.getJSONObject(i).optString("title").equalsIgnoreCase(f)) { out.add(ip.getJSONObject(i)); break; }
         return out;
     }
 
