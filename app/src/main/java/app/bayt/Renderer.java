@@ -347,7 +347,10 @@ final class Renderer {
         }
         // darken for readable text: overall + stronger behind the text area
         shade.setShader(new LinearGradient(0, 0, 0, H,
-                new int[]{0x8C000000, 0x59000000, 0x8C000000, 0xB3000000}, new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+                new int[]{0x59000000, 0x40000000, 0x59000000, 0x73000000}, new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        // soft vignette only, so the picture fills the screen edge to edge
+        vignette.setShader(new RadialGradient(W / 2f, H * 0.46f, H * 0.85f,
+                new int[]{0x00000000, 0x00000000, 0x38000000}, new float[]{0f, 0.65f, 1f}, Shader.TileMode.CLAMP));
     }
 
     /** Several photos (stories): each gets an equal share of the video, with a soft cross-fade between them. */
@@ -360,14 +363,18 @@ final class Renderer {
 
     private void kenBurns(Canvas c, Bitmap b, float k, int alpha, int idx) {
         boolean in = (idx % 2 == 0) == (zoomTo > zoomFrom);
-        float z = in ? 1f + 0.1f * Util.ease(k) : 1.1f - 0.1f * Util.ease(k);
+        float z = in ? 1.08f + 0.1f * Util.ease(k) : 1.18f - 0.1f * Util.ease(k);
         float dir = idx % 2 == 0 ? 1f : -1f;
         float base = Math.max((float) W / b.getWidth(), (float) H / b.getHeight());
         float sc = base * z;
+        // keep the drift inside the picture's extra margin, so the edges are never visible
+        float mx = (b.getWidth() * sc - W) / 2f, my = (b.getHeight() * sc - H) / 2f;
+        float dx = Math.max(-mx, Math.min(mx, dir * panX * (k - 0.5f)));
+        float dy = Math.max(-my, Math.min(my, panY * (k - 0.5f)));
         m.reset();
         m.postTranslate(-b.getWidth() / 2f, -b.getHeight() / 2f);
         m.postScale(sc, sc);
-        m.postTranslate(W / 2f + dir * panX * (k - 0.5f), H / 2f + panY * (k - 0.5f));
+        m.postTranslate(W / 2f + dx, H / 2f + dy);
         bmpPaint.setAlpha(alpha);
         c.drawBitmap(b, m, bmpPaint);
         bmpPaint.setAlpha(255);
