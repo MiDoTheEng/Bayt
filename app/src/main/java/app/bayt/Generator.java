@@ -281,8 +281,13 @@ final class Generator {
                 }
                 continue;
             }
-            // the ayah doesn't fit whole: cut it at a pause if there's useful room
+            // the ayah doesn't fit whole. If it could fit in a video on its own, stop before it and start
+            // the next video with it. Only an ayah too long for any video is cut at a pause.
             double avail = QURAN_MAX - used - gap;
+            boolean tooLongForAnyVideo = len > QURAN_MAX - LEAD - TAIL;
+            boolean haveSomething = false;
+            for (Piece q : out) if (!q.basmala) { haveSomething = true; break; }
+            if (haveSomething && !tooLongForAnyVideo) break;
             if (avail >= 2.5) {
                 double[] cut = cutInside(x, Quran.text(c, s, a), w, off, avail);
                 if (cut != null) {
