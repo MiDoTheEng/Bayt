@@ -274,7 +274,11 @@ final class Generator {
                 endS = s; endA = a;
                 w = 0; off = 0;
                 a++;
-                if (a > Quran.COUNTS[s - 1]) { s = s % 114 + 1; a = 1; }
+                if (a > Quran.COUNTS[s - 1]) {   // end of the surah: stop here; the next video starts the next surah
+                    s = s % 114 + 1;
+                    a = 1;
+                    break;
+                }
                 continue;
             }
             // the ayah doesn't fit whole: cut it at a pause if there's useful room
