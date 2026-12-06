@@ -57,11 +57,12 @@ final class Generator {
         if (poem.tafsir) return runTafsir();
         if (poem.isQuran()) return runQuran();
         // ---- 1. voice
+        final boolean silent = silentPref();
         List<float[]> clips = new ArrayList<>();
         List<Integer> types = new ArrayList<>();
         int steps = poem.verses.size() + (poem.hook.isEmpty() ? 0 : 1) + 1;
         int done = 0;
-        if (!poem.hook.isEmpty()) {
+        if (!poem.hook.isEmpty() && !silent) {
             status("Recording the intro…", 0.02f + 0.3f * done++ / steps);
             clips.add(clip(Tts.speak(c, poem.hook, "", false)));
             types.add(Timeline.HOOK);
@@ -70,12 +71,14 @@ final class Generator {
             checkCancel();
             status("Reciting verse " + (i + 1) + " of " + poem.verses.size() + "…", 0.02f + 0.3f * done++ / steps);
             Poem.Verse v = poem.verses.get(i);
-            clips.add(AudioTools.stretch(clip(Tts.speak(c, v.a, v.b, true)), Prefs.speed(c)));
+            clips.add(silent ? silence(readSeconds(v.a) + (v.b.isEmpty() ? 0 : 0.6 + readSeconds(v.b)))
+                    : AudioTools.stretch(clip(Tts.speak(c, v.a, v.b, true)), Prefs.speed(c)));
             types.add(Timeline.VERSE);
         }
         checkCancel();
         status("Recording the meaning…", 0.02f + 0.3f * done / steps);
-        clips.add(AudioTools.stretch(clip(Tts.speak(c, poem.meaning, "", false)), Math.min(Prefs.speed(c), 1.08f)));
+        clips.add(silent ? silence(Math.max(4.5, poem.wordCount(poem.meaning) * 0.42))
+                : AudioTools.stretch(clip(Tts.speak(c, poem.meaning, "", false)), Math.min(Prefs.speed(c), 1.08f)));
         types.add(Timeline.MEANING);
 
         // ---- 2. look + timeline
@@ -99,7 +102,8 @@ final class Generator {
                 else {
                     double la = Poem.key(v.a).length(), lb = Poem.key(v.b).length();
                     double ratio = la / Math.max(1, la + lb);
-                    s.split = t + (double) AudioTools.splitPoint(x, ratio) / AudioTools.SR;
+                    s.split = silent ? t + readSeconds(v.a) + 0.3
+                            : t + (double) AudioTools.splitPoint(x, ratio) / AudioTools.SR;
                 }
             }
             tl.segs.add(s);
@@ -572,6 +576,15 @@ final class Generator {
         AudioTools.normalize(x);
         return x;
     }
+
+    /** Poetry without a voice: each part stays on screen for a comfortable reading time. */
+    private final boolean silentPref() { return Prefs.s(c, Prefs.SILENT, "no").equals("yes"); }
+
+    private static double readSeconds(String hemistich) {
+        return Math.max(2.4, Poem.key(hemistich).length() * 0.13);
+    }
+
+    private static float[] silence(double sec) { return new float[(int) (sec * AudioTools.SR)]; }
 
     private float[] clip(Tts.Pcm p) {
         float[] x = AudioTools.trim(AudioTools.toFloat(p));

@@ -1115,6 +1115,13 @@ public class MainActivity extends Activity {
         speed.setSelection(si >= 0 ? si : 2);
         v1.addView(speed);
         v1.addView(label("The voice keeps its natural pitch. Changing speed is free — saved recordings are reused.", 12, MUTE));
+        gap(v1, 8);
+        CheckBox silentCb = new CheckBox(this);
+        silentCb.setText("Poetry without a voice (text + background sound only)");
+        silentCb.setTextColor(TXT);
+        silentCb.setChecked(Prefs.s(this, Prefs.SILENT, "no").equals("yes"));
+        v1.addView(silentCb);
+        v1.addView(label("Off by default. When on, each verse and the meaning stay on screen long enough to read, and no voice tokens are used.", 12, MUTE));
         col.addView(v1);
 
         LinearLayout g = card();
@@ -1188,6 +1195,7 @@ public class MainActivity extends Activity {
 
         Runnable save = () -> {
             Prefs.put(this, Prefs.ENGINE, az.isChecked() ? "azure" : "gemini");
+            Prefs.put(this, Prefs.SILENT, silentCb.isChecked() ? "yes" : "no");
             Prefs.put(this, Prefs.SPEED, speeds[Math.max(0, speed.getSelectedItemPosition())]);
             Prefs.put(this, Prefs.GEM_KEY, gKey.getText().toString());
             Prefs.put(this, Prefs.GEM_VOICE, (String) gVoice.getSelectedItem());
