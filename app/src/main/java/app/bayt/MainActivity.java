@@ -315,6 +315,29 @@ public class MainActivity extends Activity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
         });
 
+        LinearLayout trc = card();
+        trc.addView(label("Translation under the ayat (choose up to 2)", 13, MUTE));
+        List<String> chosen = new ArrayList<>(java.util.Arrays.asList(Prefs.s(this, Prefs.Q_TR, "").split(",")));
+        chosen.removeIf(String::isEmpty);
+        for (String[] tr : Quran.TRANSLATIONS) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(tr[1]);
+            cb.setTextColor(TXT);
+            cb.setChecked(chosen.contains(tr[0]));
+            cb.setOnCheckedChangeListener((b, on) -> {
+                List<String> cur = new ArrayList<>(java.util.Arrays.asList(Prefs.s(this, Prefs.Q_TR, "").split(",")));
+                cur.removeIf(String::isEmpty);
+                if (on && !cur.contains(tr[0])) {
+                    if (cur.size() >= 2) { toast("Up to 2 translations, so the screen stays readable."); b.setChecked(false); return; }
+                    cur.add(tr[0]);
+                } else if (!on) cur.remove(tr[0]);
+                Prefs.put(this, Prefs.Q_TR, TextUtils.join(",", cur));
+            });
+            trc.addView(cb);
+        }
+        trc.addView(label("The title, description and hashtags mention the languages, so more people find the video.", 12, MUTE));
+        col.addView(trc);
+
         LinearLayout bgc = card();
         bgc.addView(label("Background", 13, MUTE));
         RadioGroup bgGroup = new RadioGroup(this);
@@ -339,6 +362,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.Q_RECITER, folder);
             poem = Quran.spec(s, a, a);
             poem.reciter = folder;
+            for (String e : Prefs.s(this, Prefs.Q_TR, "").split(",")) if (!e.isEmpty()) poem.translations.add(e);
             poem.quranTo = 0;   // decided by the 59-second limit
             int[] pos = saved[0];
             if (pos != null && pos[0] == s && pos[1] == a) {   // continuing inside a long ayah

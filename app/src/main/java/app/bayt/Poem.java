@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 final class Poem {
     static final class Verse {
         String a, b;   // first and second hemistich (b may be empty)
+        List<String> tr = new ArrayList<>();   // Quran: translations shown under the ayah (rendering only)
         Verse(String a, String b) { this.a = a == null ? "" : a.trim(); this.b = b == null ? "" : b.trim(); }
     }
 
@@ -23,7 +24,8 @@ final class Poem {
     int quranSurah = 0, quranFrom = 0, quranTo = 0;   // set for Quran videos
     String reciter = "";                 // EveryAyah folder
     int startWord = 0, startOffsetMs = 0;          // continue inside a long ayah
-    String pieces = "";                  // exact pieces used (JSON), so History can remake the same video
+    String pieces = "";
+    List<String> translations = new ArrayList<>();   // Quran: translation editions shown under the ayat                  // exact pieces used (JSON), so History can remake the same video
 
     boolean isQuran() { return quranSurah > 0; }
 
@@ -136,7 +138,8 @@ final class Poem {
             if (deathYear != null) j.put("deathYear", deathYear.intValue());
             j.put("verified", verified);
             if (quranSurah > 0) j.put("qs", quranSurah).put("qf", quranFrom).put("qt", quranTo)
-                    .put("rc", reciter).put("qw", startWord).put("qo", startOffsetMs).put("qp", pieces);
+                    .put("rc", reciter).put("qw", startWord).put("qo", startOffsetMs).put("qp", pieces)
+                    .put("qtr", new org.json.JSONArray(translations));
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
                         .put("srcText", sourceText).put("imgQ", new org.json.JSONArray(imageQueries));
             if (tafsir) j.put("tf", true).put("rec", withRecitation).put("src", tafsirSource)
@@ -172,6 +175,8 @@ final class Poem {
         p.startWord = j.optInt("qw", 0);
         p.startOffsetMs = j.optInt("qo", 0);
         p.pieces = j.optString("qp", "");
+        org.json.JSONArray qtr = j.optJSONArray("qtr");
+        if (qtr != null) for (int i = 0; i < qtr.length(); i++) p.translations.add(qtr.optString(i));
         p.tafsir = j.optBoolean("tf", false);
         p.story = j.optBoolean("sty", false);
         p.lang = j.optString("lang", "en");

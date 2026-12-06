@@ -356,9 +356,35 @@ final class Generator {
                 text = b.toString();
                 if (pc.w1 < 0) text += " ﴿" + Quran.digits(pc.a) + "﴾";
             }
-            List<String> parts = Renderer.chunk(c, text);
+            List<String> parts = Renderer.chunk(c, text, poem.translations.isEmpty() ? Renderer.Q_MAX_LINES : 3);
             int letters = 0;
             for (String p : parts) letters += Math.max(1, Poem.key(p).length());
+            // translations of this piece, split across the screens in the same proportion as the Arabic
+            List<List<String>> trParts = new ArrayList<>();
+            for (String ed : poem.translations) {
+                try {
+                    String full = pc.basmala ? Quran.translation(c, ed, 1, 1) : Quran.translation(c, ed, pc.s, pc.a);
+                    String[] tw = full.trim().split("\\s+");
+                    double f0 = 0, f1 = 1;
+                    if (!pc.basmala && (pc.w0 > 0 || pc.w1 >= 0)) {
+                        String[] at = Quran.text(c, pc.s, pc.a).trim().split("\\s+");
+                        f0 = pc.w0 / (double) at.length;
+                        f1 = (pc.w1 < 0 ? at.length : pc.w1) / (double) at.length;
+                    }
+                    int a0 = (int) Math.round(f0 * tw.length), a1 = (int) Math.round(f1 * tw.length);
+                    List<String> split = new ArrayList<>();
+                    int acc2 = 0;
+                    for (int k = 0; k < parts.size(); k++) {
+                        int from = a0 + (int) Math.round((a1 - a0) * (double) acc2 / letters);
+                        acc2 += Math.max(1, Poem.key(parts.get(k)).length());
+                        int to = a0 + (int) Math.round((a1 - a0) * (double) acc2 / letters);
+                        StringBuilder sb = new StringBuilder();
+                        for (int q = from; q < to && q < tw.length; q++) { if (sb.length() > 0) sb.append(' '); sb.append(tw[q]); }
+                        split.add(sb.toString());
+                    }
+                    trParts.add(split);
+                } catch (Exception ignored) { }
+            }
             int prevCut = 0, acc = 0;
             for (int k = 0; k < parts.size(); k++) {
                 acc += Math.max(1, Poem.key(parts.get(k)).length());
@@ -377,7 +403,9 @@ final class Generator {
                 sg.end = t + (double) cut / AudioTools.SR;
                 sg.split = sg.end;
                 tl.segs.add(sg);
-                poem.verses.add(new Poem.Verse(parts.get(k), ""));
+                Poem.Verse pv = new Poem.Verse(parts.get(k), "");
+                for (List<String> sp : trParts) pv.tr.add(k < sp.size() ? sp.get(k) : "");
+                poem.verses.add(pv);
                 prevCut = cut;
             }
             placed.add(x);

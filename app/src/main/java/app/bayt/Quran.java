@@ -46,6 +46,29 @@ final class Quran {
         {"Fares_Abbad_64kbps", "الشيخ فارس عباد", "فارس عباد"},
         {"Ali_Jaber_64kbps", "الشيخ علي جابر", "علي جابر"}};
 
+    // {alquran.cloud edition, button label, credit line, hashtags}
+    static final String[][] TRANSLATIONS = {
+        {"en.sahih", "English", "English translation: Saheeh International", "Quran QuranRecitation QuranTranslation"},
+        {"ur.jalandhry", "اردو · Urdu", "اردو ترجمہ: مولانا فتح محمد جالندھری", "قرآن_پاک اردو_ترجمہ QuranUrdu"},
+        {"hi.hindi", "हिंदी · Hindi", "हिंदी अनुवाद: सुहेल फ़ारूक़ ख़ान और सैफ़ुर्रहमान नदवी", "क़ुरआन QuranHindi हिंदी_अनुवाद"}};
+
+    static String[] translationInfo(String edition) {
+        for (String[] t : TRANSLATIONS) if (t[0].equals(edition)) return t;
+        return null;
+    }
+
+    /** One ayah's translation (cached). */
+    static String translation(Context c, String edition, int s, int a) throws Exception {
+        File dir = new File(c.getFilesDir(), "quran/tr/" + edition);
+        dir.mkdirs();
+        File f = new File(dir, s + "_" + a + ".txt");
+        if (f.exists() && f.length() > 0) return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        byte[] r = Net.get("https://api.alquran.cloud/v1/ayah/" + s + ":" + a + "/" + edition, new HashMap<>());
+        String t = new JSONObject(new String(r, StandardCharsets.UTF_8)).getJSONObject("data").getString("text").trim();
+        try (FileOutputStream o = new FileOutputStream(f)) { o.write(t.getBytes(StandardCharsets.UTF_8)); }
+        return t;
+    }
+
     static int reciterIndex(String folder) {
         for (int i = 0; i < RECITERS.length; i++) if (RECITERS[i][0].equals(folder)) return i;
         return 0;
@@ -244,5 +267,16 @@ final class Quran {
         p.tags.add(r[2].replace(' ', '_'));
         p.tags.add(surahTitle(s0).replace(' ', '_'));
         p.tags.add("تلاوة");
+        // translations: say so in the title, credit them, and add hashtags people search in those languages
+        StringBuilder langs = new StringBuilder();
+        for (String e : p.translations) {
+            String[] t = translationInfo(e);
+            if (t == null) continue;
+            if (langs.length() > 0) langs.append(" · ");
+            langs.append(e.startsWith("en") ? "English" : e.startsWith("ur") ? "اردو" : "हिंदी");
+            p.description += "\n" + t[2];
+            for (String h : t[3].split(" ")) if (p.tags.size() < 12) p.tags.add(h);
+        }
+        if (langs.length() > 0 && p.title.length() < 80) p.title += " | " + langs;
     }
 }

@@ -103,7 +103,9 @@ final class Renderer {
     }
 
     /** Splits a long ayah into screen-sized parts (whole words, at most 5 lines each). */
-    static java.util.List<String> chunk(Context c, String text) {
+    static java.util.List<String> chunk(Context c, String text) { return chunk(c, text, Q_MAX_LINES); }
+
+    static java.util.List<String> chunk(Context c, String text, int maxLines) {
         Typeface tf = quranFont(c);
         if (tf == null) tf = Typeface.SERIF;
         java.util.List<String> out = new java.util.ArrayList<>();
@@ -111,7 +113,7 @@ final class Renderer {
         StringBuilder cur = new StringBuilder();
         for (String word : w) {
             String trial = cur.length() == 0 ? word : cur + " " + word;
-            if (cur.length() > 0 && quranLayout(trial, tf, 0xFFFFFFFF).getLineCount() > Q_MAX_LINES) {
+            if (cur.length() > 0 && quranLayout(trial, tf, 0xFFFFFFFF).getLineCount() > maxLines) {
                 out.add(cur.toString());
                 cur = new StringBuilder(word);
             } else {
@@ -613,7 +615,13 @@ final class Renderer {
         StaticLayout lb = v.b.isEmpty() ? null : layout(v.b, verseTf, verseSize, rc.text, MAX_W, 1.22f);
         float gap = verseSize * 0.55f;
         float blockH = la.getHeight() + (lb == null ? 0 : gap + lb.getHeight());
-        float top = H * rc.textY - blockH / 2f;
+        // Quran translations under the ayah
+        java.util.List<StaticLayout> trs = new java.util.ArrayList<>();
+        if (quran && !v.tr.isEmpty()) {
+            for (String tx : v.tr) if (!tx.isEmpty()) trs.add(layout(tx, Typeface.DEFAULT, 36, withAlpha(rc.text, 225), MAX_W, 1.3f));
+            for (StaticLayout l : trs) blockH += 26 + l.getHeight();
+        }
+        float top = Math.max(H * 0.27f, (quran && !trs.isEmpty() ? H * 0.46f : H * rc.textY) - blockH / 2f);
 
         double aEnd = lb == null ? s.end : s.split;
         float ra = (float) ((t - s.start + 0.15) / Math.max(0.3, (aEnd - s.start) * 0.88));
@@ -625,6 +633,18 @@ final class Renderer {
             if (t > s.end) rb = 1f;
             diamond(c, CX, yMid, 9, withAlpha(rc.accent, (int) (220 * alpha * Util.clamp(ra * 2))));
             drawText(c, lb, top + la.getHeight() + gap, alpha, Util.clamp(rb), rc.anim);
+        }
+        if (!trs.isEmpty()) {
+            float y = top + la.getHeight() + 26;
+            for (int i = 0; i < trs.size(); i++) {
+                if (i > 0) {   // thin divider between two translations
+                    stroke.setStrokeWidth(1.5f);
+                    stroke.setColor(withAlpha(rc.accent, (int) (120 * alpha)));
+                    c.drawLine(CX - 60, y - 13, CX + 60, y - 13, stroke);
+                }
+                drawText(c, trs.get(i), y, alpha * 0.95f, Util.clamp(ra * 1.3f), Recipe.A_FADE);
+                y += trs.get(i).getHeight() + 26;
+            }
         }
     }
 
@@ -729,6 +749,7 @@ final class Renderer {
 
     private void drawHandle(Canvas c, double t) {
         if (handle.isEmpty()) return;
+        if (quran && !poem.translations.isEmpty()) return;   // the space is used by the translations
         float a = Util.ease((t - 0.3) / 0.8) * 0.6f;
         StaticLayout l = layout(handle, bodyTf, 34, rc.text, MAX_W, 1.0f);
         drawText(c, l, H * 0.715f, a, 1f, Recipe.A_FADE);
