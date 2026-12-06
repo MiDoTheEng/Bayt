@@ -835,7 +835,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startGenerate() {
+    private void startGenerate() { startGenerate(false); }
+
+    private void startGenerate(boolean newTake) {
         screen = "progress";
         LinearLayout col = page("Making your Short", false);
         ImageView preview = new ImageView(this);
@@ -863,6 +865,7 @@ public class MainActivity extends Activity {
             bar.setProgress((int) (p * 1000));
             if (pv != null) preview.setImageBitmap(pv);
         }));
+        g.newTake = newTake;
         gen = g;
         ex.submit(() -> {
             try {
@@ -936,6 +939,10 @@ public class MainActivity extends Activity {
 
         if (poem != null && poem.checked && !poem.verses.isEmpty()) {
             col.addView(btn(fromHistory ? "Make it again (new look)" : "Another look (same voice, free)", false, v -> startGenerate()));
+            if (!poem.isQuran() || poem.tafsir) {
+                gap(col, 8);
+                col.addView(btn("Don't like how it's read? Record the voice again", false, v -> startGenerate(true)));
+            }
             gap(col, 8);
             if (fromHistory && (poem.tafsir || poem.story || !poem.isQuran())) {
                 col.addView(btn(poem.story ? "Edit the story and captions" : poem.tafsir ? "Edit the explanation and captions" : "Edit the poem and captions", false,

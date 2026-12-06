@@ -52,7 +52,14 @@ final class Generator {
         this.l = l;
     }
 
+    boolean newTake = false;   // re-record the voice instead of reusing the saved recording
+
     Result run() throws Exception {
+        Tts.fresh = newTake;
+        try { return runInner(); } finally { Tts.fresh = false; }
+    }
+
+    private Result runInner() throws Exception {
         if (poem.story) return runStory();
         if (poem.tafsir) return runTafsir();
         if (poem.isQuran()) return runQuran();
@@ -68,13 +75,13 @@ final class Generator {
             types.add(Timeline.HOOK);
         }
         // all verses in one recording (same delivery for every verse), then cut into verses at the pauses
-        List<float[]> verseClips = silent ? null : poemClips();
+        List<float[]> verseClips = null;   // one recording per verse (the delivery users preferred)
         for (int i = 0; i < poem.verses.size(); i++) {
             checkCancel();
             status("Reciting verse " + (i + 1) + " of " + poem.verses.size() + "…", 0.02f + 0.3f * done++ / steps);
             Poem.Verse v = poem.verses.get(i);
             clips.add(silent ? silence(readSeconds(v.a) + (v.b.isEmpty() ? 0 : 0.6 + readSeconds(v.b)))
-                    : verseClips.get(i));
+                    : AudioTools.stretch(clip(Tts.speak(c, v.a, v.b, true)), Prefs.speed(c)));
             types.add(Timeline.VERSE);
         }
         checkCancel();

@@ -36,7 +36,10 @@ final class Tts {
     private Tts() {}
 
     /** @param poetry true for verses (recitation style), false for intro/meaning (narration style) */
-    static final String HEMI = "\u2016", VERSE = "\u2042";   // break markers inside one recording
+    static final String HEMI = "\u2016", VERSE = "\u2042";
+
+    /** When true, the next recordings ignore the saved ones (a "new take"). Set by the generator for one run. */
+    static volatile boolean fresh = false;   // break markers inside one recording
 
     /** The whole poem in ONE recording, so every verse is read in the same voice, tone and pace. */
     static Pcm speakPoem(Context c, java.util.List<Poem.Verse> verses) throws Exception {
@@ -67,10 +70,11 @@ final class Tts {
         File dir = new File(c.getCacheDir(), "tts");
         dir.mkdirs();
         File f = new File(dir, Util.sha1(id) + ".pcm");
-        if (f.exists() && f.length() > 8) {
+        if (!fresh && f.exists() && f.length() > 8) {
             try { return read(f); } catch (Exception ignored) { }
         }
-        Pcm p = engine.equals("azure") ? azure(c, a, b, poetry, lang) : gemini(c, a, b, style);
+        if (fresh && f.exists()) f.delete();
+        Pcm p = engine.equals("azure") ? azure(c, a, b, poetry, lang) : gemini(c, a, b, style, poetry);
         if (p.s.length < p.rate / 5) throw new Exception("The voice service returned almost no audio.");
         write(f, p);
         return p;
@@ -82,7 +86,7 @@ final class Tts {
         return lang.equals("ar") ? Prefs.s(c, Prefs.AZ_VOICE) : "en-US-AndrewMultilingualNeural";
     }
 
-    private static Pcm gemini(Context c, String a, String b, String style) throws Exception {
+    private static Pcm gemini(Context c, String a, String b, String style, boolean poetry) throws Exception {
         String key = Prefs.s(c, Prefs.GEM_KEY);
         if (key.isEmpty()) throw new Exception("Add your Gemini API key in Settings.");
         String text = b == null || b.isEmpty() ? a : a + " <short pause> " + b;
@@ -112,7 +116,7 @@ final class Tts {
                     body.toString().getBytes(StandardCharsets.UTF_8));
         } catch (Net.HttpError e) {
             // main voice model overloaded even after retries: use the lighter model with the same voice
-            if (!Net.busy(e) || body.optString("model").equals(LITE_TTS)) throw e;
+            if (!Net.busy(e) || poetry || body.optString("model").equals(LITE_TTS)) throw e;
             body.put("model", LITE_TTS);
             resp = Net.post("https://generativelanguage.googleapis.com/v1beta/interactions", h,
                     body.toString().getBytes(StandardCharsets.UTF_8));
