@@ -5,126 +5,218 @@ import android.content.Context;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * "Pick a poem for me": Gemini suggests a famous excerpt matching your choices, then Bayt checks the exact wording
- * against Arabic Wikisource / Wikipedia, so you don't publish misquoted verses.
+ * "Pick a poem for me" from a REAL library: Arabic Wikisource (ويكي مصدر), which holds the poets' diwans.
+ * The verses are always copied from the poem's page — nothing is written by AI. Gemini (quick model) only chooses
+ * which passage of the real poems fits the theme.
  */
 final class Finder {
     static final String[] THEMES = {"أي موضوع", "الحكمة", "الحب والغزل", "الفخر والشجاعة", "الصبر والأمل", "الحنين والغربة",
             "الصداقة والوفاء", "العتاب", "الرثاء", "المدح", "الوصف والطبيعة", "الزهد والتأمل", "الأخلاق والكرم"};
     static final String[] ERAS = {"أي عصر", "العصر الجاهلي", "صدر الإسلام والعصر الأموي", "العصر العباسي", "الأندلس",
             "عصر النهضة (قبل 1955)"};
-    // only poets who died long ago (public domain)
-    static final String[] POETS = {"أي شاعر", "امرؤ القيس", "عنترة بن شداد", "زهير بن أبي سلمى", "النابغة الذبياني",
-            "طرفة بن العبد", "عمرو بن كلثوم", "الحارث بن حلزة", "الأعشى", "عبيد بن الأبرص", "لبيد بن ربيعة",
-            "الشنفرى", "عروة بن الورد", "حاتم الطائي", "الخنساء", "حسان بن ثابت", "كعب بن زهير", "جرير", "الفرزدق", "عمر بن أبي ربيعة",
-            "جميل بثينة", "قيس بن الملوح", "كثير عزة", "ذو الرمة", "بشار بن برد", "أبو نواس", "أبو العتاهية", "أبو تمام", "البحتري", "ابن الرومي", "ابن المعتز",
-            "المتنبي", "أبو فراس الحمداني", "أبو العلاء المعري", "الشريف الرضي", "ابن زيدون", "ابن هانئ الأندلسي", "ابن خفاجة", "ابن الفارض", "لسان الدين بن الخطيب", "البوصيري",
-            "صفي الدين الحلي", "محمود سامي البارودي", "أحمد شوقي", "حافظ إبراهيم", "معروف الرصافي", "خليل مطران",
-            "جبران خليل جبران", "أبو القاسم الشابي"};
+
+    // {poet, era index in ERAS (0 = later/other)} — only poets who died long ago (public domain)
+    static final String[][] POET_ERA = {
+        {"امرؤ القيس", "1"}, {"عنترة بن شداد", "1"}, {"زهير بن أبي سلمى", "1"}, {"النابغة الذبياني", "1"}, {"طرفة بن العبد", "1"},
+        {"عمرو بن كلثوم", "1"}, {"الحارث بن حلزة", "1"}, {"الأعشى", "1"}, {"عبيد بن الأبرص", "1"}, {"لبيد بن ربيعة", "1"},
+        {"الشنفرى", "1"}, {"عروة بن الورد", "1"}, {"حاتم الطائي", "1"}, {"الخنساء", "1"},
+        {"حسان بن ثابت", "2"}, {"كعب بن زهير", "2"}, {"جرير", "2"}, {"الفرزدق", "2"}, {"عمر بن أبي ربيعة", "2"},
+        {"جميل بثينة", "2"}, {"قيس بن الملوح", "2"}, {"كثير عزة", "2"}, {"ذو الرمة", "2"},
+        {"بشار بن برد", "3"}, {"أبو نواس", "3"}, {"أبو العتاهية", "3"}, {"أبو تمام", "3"}, {"البحتري", "3"}, {"ابن الرومي", "3"},
+        {"ابن المعتز", "3"}, {"المتنبي", "3"}, {"أبو فراس الحمداني", "3"}, {"أبو العلاء المعري", "3"}, {"الشريف الرضي", "3"},
+        {"ابن زيدون", "4"}, {"ابن هانئ الأندلسي", "4"}, {"ابن خفاجة", "4"}, {"لسان الدين بن الخطيب", "4"},
+        {"ابن الفارض", "0"}, {"البوصيري", "0"}, {"صفي الدين الحلي", "0"},
+        {"محمود سامي البارودي", "5"}, {"أحمد شوقي", "5"}, {"حافظ إبراهيم", "5"}, {"معروف الرصافي", "5"}, {"خليل مطران", "5"},
+        {"جبران خليل جبران", "5"}, {"أبو القاسم الشابي", "5"}};
+
+    static final String[] POETS;
+    static {
+        POETS = new String[POET_ERA.length + 1];
+        POETS[0] = "أي شاعر";
+        for (int i = 0; i < POET_ERA.length; i++) POETS[i + 1] = POET_ERA[i][0];
+    }
+
+    static final String API = "https://ar.wikisource.org/w/api.php?format=json&formatversion=2&";
 
     private Finder() {}
 
-    static Poem find(Context c, String theme, String era, String poet, int count) throws Exception {
-        if (Prefs.s(c, Prefs.GEM_KEY).isEmpty()) throw new Exception("Add your Gemini API key in Settings first.");
-        // poems already used, so we don't repeat
-        List<String> avoid = new ArrayList<>();
-        JSONArray h = Generator.history(c);
-        for (int i = Math.max(0, h.length() - 120); i < h.length(); i++) {
-            JSONObject e = h.optJSONObject(i);
-            JSONObject pj = e == null ? null : e.optJSONObject("poem");
-            if (pj == null || pj.optBoolean("tf") || pj.optBoolean("sty") || pj.optInt("qs", 0) > 0) continue;
-            JSONArray vs = pj.optJSONArray("verses");
-            if (vs != null && vs.length() > 0) avoid.add(Poem.key(vs.optJSONArray(0).optString(0)));
-        }
-
-        // ONE request for 3 candidate excerpts, then check them all at the same time (much faster than one by one)
-        String prompt = "Give 3 different authentic excerpts, each of exactly " + count + " consecutive verse(s) (بيت) of Arabic poetry.\n"
-            + "Theme: " + theme + ". Era: " + era + ". Poet: " + poet + ".\n"
-            + "Rules: poets who died before 1955 only. The verses must be REAL and quoted exactly as in the poet's diwan; "
-            + "prefer famous, often-quoted lines you are sure of; never compose or alter verses. "
-            + "Advertiser-friendly only (no obscenity or vulgar insults). Put the one you are most sure of first. "
-            + (avoid.isEmpty() ? "" : "Do not choose excerpts that start with any of these (letters only): " + avoid + ". ")
-            + "\nWrite them in EXACTLY this plain-text format, nothing else:\n"
-            + "POET: <poet name>\n<first hemistich> || <second hemistich>\n(one line per verse)\n===\n"
-            + "POET: <poet name>\n…\n===\nPOET: …";
-        String answer = Gem.text(c, prompt, 0.8, true);   // quick model; plain text so quotes in verses can't break anything
-        List<Poem> cands = new ArrayList<>();
-        for (String block : answer.split("\\n\\s*={3,}\\s*\\n|^\\s*={3,}\\s*$")) {
-            Poem p = new Poem();
-            for (String line : block.split("\\n")) {
-                String ln = line.trim().replace("**", "").replaceAll("^[\\-*•\\d.)\\s]+(?=\\p{InArabic})", "");
-                if (ln.isEmpty() || ln.startsWith("```")) continue;
-                if (ln.toUpperCase().startsWith("POET:") || ln.startsWith("الشاعر:")) {
-                    p.poet = ln.substring(ln.indexOf(':') + 1).trim();
-                    continue;
-                }
-                if (!Poem.hasArabic(ln)) continue;
-                String[] hs = ln.split("\\s*\\|\\|\\s*|\\s*\\*{3}\\s*|\\s*…\\s*");
-                String h1 = hs[0].replace("\"", "").trim(), h2 = hs.length > 1 ? hs[1].replace("\"", "").trim() : "";
-                if (!h1.isEmpty() && p.verses.size() < count) p.verses.add(new Poem.Verse(h1, h2));
-            }
-            if (p.verses.isEmpty() || avoid.contains(Poem.key(p.verses.get(0).a))) continue;
-            if (p.poet.isEmpty() && !poet.equals("أي شاعر")) p.poet = poet;
-            cands.add(p);
-            if (cands.size() >= 3) break;
-        }
-        if (cands.isEmpty()) throw new Exception("Couldn't find a poem for these choices. Try a different theme or poet.");
-
-        // check up to 2 hemistichs per candidate (first and last), all in parallel
-        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(6);
-        List<List<java.util.concurrent.Future<Boolean>>> checks = new ArrayList<>();
-        try {
-            for (Poem p : cands) {
-                List<java.util.concurrent.Future<Boolean>> fs = new ArrayList<>();
-                Poem.Verse first = p.verses.get(0), last = p.verses.get(p.verses.size() - 1);
-                for (String hm : new String[]{first.a, last.b.isEmpty() ? last.a : last.b}) {
-                    final String h2 = hm;
-                    fs.add(pool.submit(() -> exists(h2)));
-                }
-                checks.add(fs);
-            }
-            Poem best = cands.get(0);
-            int bestScore = -1;
-            for (int i = 0; i < cands.size(); i++) {
-                int found = 0, total = 0;
-                for (java.util.concurrent.Future<Boolean> f : checks.get(i)) {
-                    total++;
-                    try { if (f.get(20, java.util.concurrent.TimeUnit.SECONDS)) found++; } catch (Exception ignored) { }
-                }
-                int score = total == 0 ? 0 : found * 100 / total;
-                if (score >= 50) { cands.get(i).verified = 1; return cands.get(i); }   // first verified, in Gemini's order
-                if (score > bestScore) { bestScore = score; best = cands.get(i); }
-            }
-            best.verified = 0;
-            return best;
-        } finally {
-            pool.shutdownNow();
-        }
+    private static Map<String, String> ua() {
+        Map<String, String> h = new HashMap<>();
+        h.put("User-Agent", Story.UA);
+        return h;
     }
 
-    /** True if this hemistich appears word for word on Arabic Wikisource or Wikipedia. */
-    static boolean exists(String hemistich) {
-        String plain = hemistich.replaceAll("[\\u0610-\\u061A\\u064B-\\u065F\\u0670\\u06D6-\\u06ED\\u0640]", "")
-                .replaceAll("[^\\p{L}\\s]", " ").trim().replaceAll("\\s+", " ");
-        if (plain.split(" ").length < 2) return false;
-        Map<String, String> ua = new HashMap<>();
-        ua.put("User-Agent", Story.UA);
-        for (String site : new String[]{"ar.wikisource.org", "ar.wikipedia.org"}) {
-            try {
-                String url = "https://" + site + "/w/api.php?action=query&list=search&format=json&srlimit=1&srinfo=totalhits&srprop=&srsearch="
-                        + URLEncoder.encode("\"" + plain + "\"", "UTF-8");
-                JSONObject j = new JSONObject(new String(Net.quickGet(url, ua), StandardCharsets.UTF_8));
-                if (j.getJSONObject("query").getJSONObject("searchinfo").optInt("totalhits", 0) > 0) return true;
-            } catch (Exception ignored) { }
+    private static JSONObject api(String q) throws Exception {
+        return new JSONObject(new String(Net.get(API + q, ua()), StandardCharsets.UTF_8));
+    }
+
+    static Poem find(Context c, String theme, String era, String poet, int count) throws Exception {
+        Random r = new Random();
+        // which poets to look in
+        List<String> poets = new ArrayList<>();
+        if (!poet.equals(POETS[0])) poets.add(poet);
+        else {
+            int eraIdx = Arrays.asList(ERAS).indexOf(era);
+            for (String[] pe : POET_ERA) if (eraIdx <= 0 || Integer.parseInt(pe[1]) == eraIdx) poets.add(pe[0]);
+            Collections.shuffle(poets, r);
         }
-        return false;
+        List<String> used = new ArrayList<>(Arrays.asList(Prefs.s(c, Prefs.P_USED, "").split("\n")));
+
+        for (int attempt = 0; attempt < Math.min(3, poets.size()); attempt++) {
+            String name = poets.get(attempt);
+            Gem.step = "Opening the diwan of " + name + " on Wikisource";
+            List<String> titles = poemsOf(c, name);
+            if (titles.isEmpty()) continue;
+            Collections.shuffle(titles, r);
+            // read 4 real poems at once
+            List<String> pick = new ArrayList<>();
+            for (String t : titles) { if (!used.contains(t)) pick.add(t); if (pick.size() >= 4) break; }
+            if (pick.isEmpty()) continue;
+            Gem.step = "Reading " + pick.size() + " poems by " + name;
+            List<String[]> poems = new ArrayList<>();      // {title}
+            List<List<Poem.Verse>> verses = new ArrayList<>();
+            JSONObject j = api("action=query&prop=revisions&rvprop=content&rvslots=main&titles="
+                    + URLEncoder.encode(android.text.TextUtils.join("|", pick), "UTF-8"));
+            JSONArray pages = j.getJSONObject("query").optJSONArray("pages");
+            if (pages == null) continue;
+            for (int i = 0; i < pages.length(); i++) {
+                JSONObject pg = pages.getJSONObject(i);
+                JSONArray rv = pg.optJSONArray("revisions");
+                if (rv == null || rv.length() == 0) continue;
+                String wt = rv.getJSONObject(0).getJSONObject("slots").getJSONObject("main").optString("content", "");
+                List<Poem.Verse> vs = parse(wt);
+                int full = 0;
+                for (Poem.Verse v : vs) if (!v.b.isEmpty()) full++;
+                if (full >= count) { poems.add(new String[]{pg.optString("title")}); verses.add(vs); }
+            }
+            if (poems.isEmpty()) continue;
+
+            int pi = 0, start = 0;
+            boolean anyTheme = theme.equals(THEMES[0]);
+            if (!anyTheme) {
+                // Gemini only CHOOSES a passage from the real text; it never writes verses
+                StringBuilder sb = new StringBuilder();
+                for (int k = 0; k < poems.size(); k++) {
+                    sb.append("POEM ").append(k + 1).append('\n');
+                    List<Poem.Verse> vs = verses.get(k);
+                    for (int v = 0; v < vs.size() && v < 35; v++)
+                        sb.append(v + 1).append(") ").append(vs.get(v).a).append(" … ").append(vs.get(v).b).append('\n');
+                }
+                String prompt = "These are real classical Arabic poems. Choose the best passage of exactly " + count
+                    + " consecutive verse(s) whose meaning is about: " + theme + ". It must make sense on its own and be advertiser-friendly. "
+                    + "Answer ONLY with two numbers: the poem number and the first verse number, like: 2 7\n\n" + sb;
+                Gem.step = "Choosing the best passage";
+                try {
+                    String ans = Gem.text(c, prompt, 0.2, true);
+                    Matcher m = Pattern.compile("(\\d+)\\D+(\\d+)").matcher(ans);
+                    if (m.find()) { pi = Integer.parseInt(m.group(1)) - 1; start = Integer.parseInt(m.group(2)) - 1; }
+                } catch (Exception ignored) { }
+            } else {
+                pi = r.nextInt(poems.size());
+                start = r.nextBoolean() ? 0 : r.nextInt(Math.max(1, verses.get(pi).size() - count + 1));
+            }
+            if (pi < 0 || pi >= poems.size()) pi = 0;
+            List<Poem.Verse> vs = verses.get(pi);
+            start = Math.max(0, Math.min(start, vs.size() - count));
+            Poem p = new Poem();
+            p.poet = name;
+            for (int k = start; k < vs.size() && p.verses.size() < count; k++) p.verses.add(vs.get(k));
+            p.verified = 1;                       // copied from the poet's diwan on Wikisource
+            p.sourceTitle = poems.get(pi)[0];
+            used.add(p.sourceTitle);
+            while (used.size() > 2000) used.remove(0);
+            Prefs.put(c, Prefs.P_USED, android.text.TextUtils.join("\n", used));
+            Gem.step = "";
+            return p;
+        }
+        Gem.step = "";
+        throw new Exception("Couldn't open this poet's diwan right now. Try another poet or check the internet.");
+    }
+
+    /** Titles of the poet's poems on Wikisource (category of the poet; cached for 30 days). */
+    static List<String> poemsOf(Context c, String name) throws Exception {
+        File dir = new File(c.getFilesDir(), "diwan");
+        dir.mkdirs();
+        File f = new File(dir, Util.sha1(name) + ".json");
+        if (f.exists() && System.currentTimeMillis() - f.lastModified() < 30L * 86400000L) {
+            JSONArray a = new JSONArray(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+            List<String> out = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+            if (!out.isEmpty()) return out;
+        }
+        List<String> out = members("تصنيف:" + name);
+        if (out.size() < 3) {   // the category may have a slightly different name: search for it
+            JSONObject s = api("action=query&list=search&srnamespace=14&srlimit=5&srsearch=" + URLEncoder.encode(name, "UTF-8"));
+            JSONArray hits = s.getJSONObject("query").optJSONArray("search");
+            if (hits != null) for (int i = 0; i < hits.length() && out.size() < 3; i++) {
+                String t = hits.getJSONObject(i).optString("title");
+                if (t.contains(name.split(" ")[0])) out = members(t);
+            }
+        }
+        if (!out.isEmpty())
+            try (FileOutputStream o = new FileOutputStream(f)) { o.write(new JSONArray(out).toString().getBytes(StandardCharsets.UTF_8)); }
+        return out;
+    }
+
+    private static List<String> members(String category) throws Exception {
+        List<String> out = new ArrayList<>();
+        String cont = "";
+        for (int page = 0; page < 4; page++) {
+            JSONObject j = api("action=query&list=categorymembers&cmtype=page&cmnamespace=0&cmlimit=500&cmtitle="
+                    + URLEncoder.encode(category, "UTF-8") + (cont.isEmpty() ? "" : "&cmcontinue=" + URLEncoder.encode(cont, "UTF-8")));
+            JSONArray m = j.getJSONObject("query").optJSONArray("categorymembers");
+            if (m != null) for (int i = 0; i < m.length(); i++) out.add(m.getJSONObject(i).getString("title"));
+            JSONObject cn = j.optJSONObject("continue");
+            if (cn == null) break;
+            cont = cn.optString("cmcontinue", "");
+            if (cont.isEmpty()) break;
+        }
+        return out;
+    }
+
+    private static final Pattern BAYT = Pattern.compile("\\{\\{\\s*(?:ب|بيت|شطر|أبيات|شطران|بيتان)\\s*\\|([^|{}]*)\\|([^|{}]*)[^{}]*\\}\\}");
+
+    /** Wikisource page text → verses. */
+    static List<Poem.Verse> parse(String wt) {
+        String s = wt;
+        s = s.replaceAll("(?s)<ref[^>]*>.*?</ref>", "").replaceAll("<ref[^>]*/>", "");
+        Matcher m = BAYT.matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (m.find()) m.appendReplacement(sb, Matcher.quoteReplacement("\n" + m.group(1).trim() + " *** " + m.group(2).trim() + "\n"));
+        m.appendTail(sb);
+        s = sb.toString();
+        s = s.replaceAll("(?s)\\{\\{[^{}]*\\}\\}", "\n");          // other templates (header, notes)
+        s = s.replaceAll("(?s)\\{\\{[^{}]*\\}\\}", "\n");
+        s = s.replaceAll("\\[\\[(?:تصنيف|Category|ملف|File|صورة)[^\\]]*\\]\\]", "");
+        s = s.replaceAll("\\[\\[[^\\]|]*\\|([^\\]]*)\\]\\]", "$1").replaceAll("\\[\\[([^\\]]*)\\]\\]", "$1");
+        s = s.replaceAll("<br\\s*/?>", "\n").replaceAll("<[^>]+>", " ").replace("'''", "").replace("''", "")
+             .replace("&nbsp;", " ").replace("__NOTOC__", "");
+        StringBuilder keep = new StringBuilder();
+        for (String line : s.split("\n")) {
+            String t = line.trim();
+            if (t.isEmpty() || t.startsWith("=") || t.startsWith("|") || t.startsWith("!") || t.startsWith("{|") || t.startsWith("*") || t.startsWith(":")) continue;
+            t = t.replaceAll("^\\d+[.\\-)]\\s*", "");
+            keep.append(t).append('\n');
+        }
+        List<Poem.Verse> raw = Poem.parse(keep.toString());
+        List<Poem.Verse> out = new ArrayList<>();
+        for (Poem.Verse v : raw) if (v.a.split("\\s+").length >= 2 && v.a.length() < 90 && v.b.length() < 90) out.add(v);
+        return out;
     }
 }

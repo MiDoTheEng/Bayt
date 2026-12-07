@@ -31,6 +31,7 @@ final class Prefs {
     static final String NATURE_RECENT = "natureRecent";
     static final String Q_BG = "qBg";                     // "nature" or "classic"
     static final String MODE = "mode";
+    static final String P_USED = "pUsed";                 // Wikisource poems already used
     static final String P_THEME = "pTheme", P_ERA = "pEra", P_POET = "pPoet", P_COUNT = "pCount";                    // "poetry" or "quran"
     static final String Q_SURAH = "qSurah", Q_FROM = "qFrom", Q_TO = "qTo";
     static final String Q_RECITER = "qReciter";

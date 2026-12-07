@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
 
         LinearLayout pick = card();
         pick.addView(label("Let Bayt pick a poem", 17, GOLD));
-        pick.addView(label("Choose what you want; Bayt finds famous verses and the poet, and checks the wording on Wikisource.", 13, MUTE));
+        pick.addView(label("Choose what you want; Bayt takes real verses from the poet's diwan on Arabic Wikisource (ويكي مصدر).", 13, MUTE));
         gap(pick, 8);
         pick.addView(label("Theme", 13, MUTE));
         Spinner thS = spinner(Finder.THEMES, Prefs.s(this, Prefs.P_THEME, Finder.THEMES[0]));
@@ -724,7 +724,7 @@ public class MainActivity extends Activity {
         if (today >= 2)
             safe.addView(status(AMBER, "You've made " + today + " different Shorts today. 1–2 a day keeps the channel looking hand-made, not mass-produced."));
         if (poem.verified == 1)
-            safe.addView(status(GREEN, "Wording checked: these verses were found word for word on Arabic Wikisource/Wikipedia."));
+            safe.addView(status(GREEN, "Real verses: copied from the poet's diwan on Arabic Wikisource (ويكي مصدر) — nothing written by AI."));
         else if (poem.verified == 0)
             safe.addView(status(AMBER, "Couldn't confirm the exact wording online. Check the verses against Diwan before publishing — or press Find a poem again."));
         if (poem.tashkeelKept > 0)
