@@ -22,6 +22,15 @@ final class Gem {
 
     /** @param fast true = use the quick lite model first (for simple picks); false = best model, low thinking */
     static JSONObject json(Context c, String prompt, double temp, boolean fast) throws Exception {
+        return (JSONObject) call(c, prompt, temp, fast, true);
+    }
+
+    /** Plain-text answer (no JSON): safest for poetry, where quotes inside verses can break JSON. */
+    static String text(Context c, String prompt, double temp, boolean fast) throws Exception {
+        return (String) call(c, prompt, temp, fast, false);
+    }
+
+    private static Object call(Context c, String prompt, double temp, boolean fast, boolean asJson) throws Exception {
         String key = Prefs.s(c, Prefs.GEM_KEY);
         if (key.isEmpty()) throw new Exception("Add your Gemini API key in Settings first.");
         LinkedHashSet<String> models = new LinkedHashSet<>();
@@ -37,7 +46,8 @@ final class Gem {
         for (String m : models) {
             String level = m.contains("lite") ? "minimal" : "low";
             for (int withThinking = 1; withThinking >= 0; withThinking--) {
-                JSONObject gc = new JSONObject().put("responseMimeType", "application/json").put("temperature", temp);
+                JSONObject gc = new JSONObject().put("temperature", temp);
+                if (asJson) gc.put("responseMimeType", "application/json");
                 if (withThinking == 1) gc.put("thinkingConfig", new JSONObject().put("thinkingLevel", level));
                 JSONObject req = new JSONObject()
                     .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
@@ -52,7 +62,13 @@ final class Gem {
                         String resp = new String(Net.postTimed("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", h,
                                 req.toString().getBytes(StandardCharsets.UTF_8), 15000, 60000), StandardCharsets.UTF_8);
                         step = "";
-                        return parse(resp);
+                        if (!asJson) return plain(resp);
+                        try {
+                            return parse(resp);
+                        } catch (org.json.JSONException bad) {   // this model wrote broken JSON: ask the next model
+                            last = new Exception("Gemini's answer could not be read. Try again.");
+                            throw new java.io.IOException("bad json");
+                        }
                     } catch (Net.HttpError e) {
                         last = e;
                         if ((e.code == 503 || e.code == 500 || e.code == 502 || e.code == 504) && !retried) {
@@ -79,7 +95,20 @@ final class Gem {
         step = "";
         if (last instanceof Net.HttpError && ((Net.HttpError) last).code == 429)
             throw new Exception("Your Gemini free quota is used up for now (too many requests). Wait a few minutes, or check your limits at aistudio.google.com.");
+        if (last != null && "bad json".equals(last.getMessage())) throw new Exception("Gemini's answer could not be read. Try again.");
         throw last == null ? new Exception("Gemini didn't answer. Try again.") : last;
+    }
+
+    private static String plain(String resp) throws Exception {
+        JSONArray cands = new JSONObject(resp).optJSONArray("candidates");
+        if (cands == null || cands.length() == 0) throw new Exception("Gemini returned no answer. Try again.");
+        JSONArray parts = cands.getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+        StringBuilder txt = new StringBuilder();
+        for (int i = 0; i < parts.length(); i++) {
+            JSONObject part = parts.getJSONObject(i);
+            if (!part.optBoolean("thought", false)) txt.append(part.optString("text", ""));
+        }
+        return txt.toString();
     }
 
     private static JSONObject parse(String resp) throws Exception {

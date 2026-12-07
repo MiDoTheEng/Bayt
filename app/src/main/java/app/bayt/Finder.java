@@ -49,26 +49,32 @@ final class Finder {
         String prompt = "Give 3 different authentic excerpts, each of exactly " + count + " consecutive verse(s) (بيت) of Arabic poetry.\n"
             + "Theme: " + theme + ". Era: " + era + ". Poet: " + poet + ".\n"
             + "Rules: poets who died before 1955 only. The verses must be REAL and quoted exactly as in the poet's diwan; "
-            + "prefer famous, often-quoted lines you are sure of; never compose or alter verses. Each verse has two hemistichs. "
+            + "prefer famous, often-quoted lines you are sure of; never compose or alter verses. "
             + "Advertiser-friendly only (no obscenity or vulgar insults). Put the one you are most sure of first. "
-            + (avoid.isEmpty() ? "" : "Do not choose excerpts that start with any of these (letters only): " + new JSONArray(avoid) + ". ")
-            + "\nReturn ONLY JSON: {\"options\": [{\"poet\": \"…\", \"verses\": [[\"first hemistich\", \"second hemistich\"], …]}, …]}";
-        JSONObject j = Gem.json(c, prompt, 0.8, true);   // quick model: verification catches mistakes
-        JSONArray opts = j.optJSONArray("options");
+            + (avoid.isEmpty() ? "" : "Do not choose excerpts that start with any of these (letters only): " + avoid + ". ")
+            + "\nWrite them in EXACTLY this plain-text format, nothing else:\n"
+            + "POET: <poet name>\n<first hemistich> || <second hemistich>\n(one line per verse)\n===\n"
+            + "POET: <poet name>\n…\n===\nPOET: …";
+        String answer = Gem.text(c, prompt, 0.8, true);   // quick model; plain text so quotes in verses can't break anything
         List<Poem> cands = new ArrayList<>();
-        if (opts != null) for (int o = 0; o < opts.length() && cands.size() < 3; o++) {
-            JSONObject oj = opts.optJSONObject(o);
-            if (oj == null) continue;
-            JSONArray vs = oj.optJSONArray("verses");
-            if (vs == null) continue;
+        for (String block : answer.split("\\n\\s*={3,}\\s*\\n|^\\s*={3,}\\s*$")) {
             Poem p = new Poem();
-            p.poet = oj.optString("poet", poet.equals("أي شاعر") ? "" : poet).trim();
-            for (int i = 0; i < vs.length() && i < count; i++) {
-                JSONArray v = vs.optJSONArray(i);
-                if (v != null && !v.optString(0).trim().isEmpty()) p.verses.add(new Poem.Verse(v.optString(0), v.optString(1, "")));
+            for (String line : block.split("\\n")) {
+                String ln = line.trim().replace("**", "").replaceAll("^[\\-*•\\d.)\\s]+(?=\\p{InArabic})", "");
+                if (ln.isEmpty() || ln.startsWith("```")) continue;
+                if (ln.toUpperCase().startsWith("POET:") || ln.startsWith("الشاعر:")) {
+                    p.poet = ln.substring(ln.indexOf(':') + 1).trim();
+                    continue;
+                }
+                if (!Poem.hasArabic(ln)) continue;
+                String[] hs = ln.split("\\s*\\|\\|\\s*|\\s*\\*{3}\\s*|\\s*…\\s*");
+                String h1 = hs[0].replace("\"", "").trim(), h2 = hs.length > 1 ? hs[1].replace("\"", "").trim() : "";
+                if (!h1.isEmpty() && p.verses.size() < count) p.verses.add(new Poem.Verse(h1, h2));
             }
             if (p.verses.isEmpty() || avoid.contains(Poem.key(p.verses.get(0).a))) continue;
+            if (p.poet.isEmpty() && !poet.equals("أي شاعر")) p.poet = poet;
             cands.add(p);
+            if (cands.size() >= 3) break;
         }
         if (cands.isEmpty()) throw new Exception("Couldn't find a poem for these choices. Try a different theme or poet.");
 
