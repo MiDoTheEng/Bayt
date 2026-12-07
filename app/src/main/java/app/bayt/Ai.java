@@ -49,51 +49,7 @@ final class Ai {
           + "\"ad_issue\": a short reason in Arabic if ad_safe is false, otherwise \"\".\n"
           + "If the input is not Arabic poetry, still return the object, with ad_safe false and the reason in ad_issue.";
 
-        JSONObject req = new JSONObject()
-            .put("contents", new JSONArray().put(new JSONObject()
-                .put("role", "user")
-                .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))))
-            .put("generationConfig", new JSONObject()
-                .put("responseMimeType", "application/json")
-                .put("temperature", 0.3));
-
-        Map<String, String> h = new HashMap<>();
-        h.put("Content-Type", "application/json; charset=utf-8");
-        h.put("x-goog-api-key", key);
-        // if the chosen model is overloaded, fall back to other Gemini models
-        java.util.LinkedHashSet<String> models = new java.util.LinkedHashSet<>();
-        models.add(model);
-        models.add("gemini-flash-latest");
-        models.add("gemini-flash-lite-latest");
-        models.add("gemini-pro-latest");
-        String resp = null;
-        Exception last = null;
-        for (String m : models) {
-            String url = "https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent";
-            try {
-                resp = new String(Net.post(url, h, req.toString().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
-                break;
-            } catch (Net.HttpError e) {
-                last = e;
-                if (!(Net.busy(e) || e.code == 404)) throw e;
-            }
-        }
-        if (resp == null) throw last;
-
-        JSONObject r = new JSONObject(resp);
-        JSONArray cands = r.optJSONArray("candidates");
-        if (cands == null || cands.length() == 0) throw new Exception("Gemini returned no answer. Try again.");
-        JSONArray parts = cands.getJSONObject(0).getJSONObject("content").getJSONArray("parts");
-        StringBuilder txt = new StringBuilder();
-        for (int i = 0; i < parts.length(); i++) {
-            JSONObject part = parts.getJSONObject(i);
-            if (part.optBoolean("thought", false)) continue;
-            txt.append(part.optString("text", ""));
-        }
-        String t = txt.toString();
-        int a = t.indexOf('{'), b = t.lastIndexOf('}');
-        if (a < 0 || b <= a) throw new Exception("Gemini's answer could not be read. Try again.");
-        JSONObject j = new JSONObject(t.substring(a, b + 1));
+        JSONObject j = Gem.json(c, prompt, 0.3, false);
         apply(p, j);
     }
 

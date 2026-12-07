@@ -295,40 +295,6 @@ final class Story {
 
     // ---------------- Gemini text helper (with busy retries and model fallbacks)
     static JSONObject gemini(Context c, String prompt, double temp) throws Exception {
-        JSONObject req = new JSONObject()
-            .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
-                .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))))
-            .put("generationConfig", new JSONObject().put("responseMimeType", "application/json").put("temperature", temp));
-        Map<String, String> h = new HashMap<>();
-        h.put("Content-Type", "application/json; charset=utf-8");
-        h.put("x-goog-api-key", Prefs.s(c, Prefs.GEM_KEY));
-        LinkedHashSet<String> models = new LinkedHashSet<>();
-        models.add(Prefs.s(c, Prefs.GEM_TEXT_MODEL));
-        models.add("gemini-flash-latest");
-        models.add("gemini-flash-lite-latest");
-        models.add("gemini-pro-latest");
-        String resp = null;
-        Exception last = null;
-        for (String m : models) {
-            try {
-                resp = new String(Net.post("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", h,
-                        req.toString().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
-                break;
-            } catch (Net.HttpError e) {
-                last = e;
-                if (!(Net.busy(e) || e.code == 404)) throw e;
-            }
-        }
-        if (resp == null) throw last;
-        JSONArray parts = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
-        StringBuilder txt = new StringBuilder();
-        for (int i = 0; i < parts.length(); i++) {
-            JSONObject part = parts.getJSONObject(i);
-            if (!part.optBoolean("thought", false)) txt.append(part.optString("text", ""));
-        }
-        String t = txt.toString();
-        int a = t.indexOf('{'), b = t.lastIndexOf('}');
-        if (a < 0 || b <= a) throw new Exception("Gemini's answer could not be read. Try again.");
-        return new JSONObject(t.substring(a, b + 1));
+        return Gem.json(c, prompt, temp, false);
     }
 }

@@ -53,7 +53,7 @@ final class Finder {
             + "Advertiser-friendly only (no obscenity or vulgar insults). Put the one you are most sure of first. "
             + (avoid.isEmpty() ? "" : "Do not choose excerpts that start with any of these (letters only): " + new JSONArray(avoid) + ". ")
             + "\nReturn ONLY JSON: {\"options\": [{\"poet\": \"…\", \"verses\": [[\"first hemistich\", \"second hemistich\"], …]}, …]}";
-        JSONObject j = Story.gemini(c, prompt, 0.8);
+        JSONObject j = Gem.json(c, prompt, 0.8, true);   // quick model: verification catches mistakes
         JSONArray opts = j.optJSONArray("options");
         List<Poem> cands = new ArrayList<>();
         if (opts != null) for (int o = 0; o < opts.length() && cands.size() < 3; o++) {

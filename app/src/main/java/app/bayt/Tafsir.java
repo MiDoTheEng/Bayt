@@ -82,41 +82,7 @@ final class Tafsir {
           + "\"description\": 2 short lines in Arabic summarising the meaning, then a line 'المصدر: " + sourceName(edition) + " (بتصرّف)'.\n"
           + "\"hashtags\": 3 to 5 Arabic hashtags without # and without spaces (use _).";
 
-        JSONObject req = new JSONObject()
-            .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
-                .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))))
-            .put("generationConfig", new JSONObject().put("responseMimeType", "application/json").put("temperature", 0.2));
-        Map<String, String> h = new HashMap<>();
-        h.put("Content-Type", "application/json; charset=utf-8");
-        h.put("x-goog-api-key", key);
-        java.util.LinkedHashSet<String> models = new java.util.LinkedHashSet<>();
-        models.add(Prefs.s(c, Prefs.GEM_TEXT_MODEL));
-        models.add("gemini-flash-latest");
-        models.add("gemini-flash-lite-latest");
-        models.add("gemini-pro-latest");
-        String resp = null;
-        Exception last = null;
-        for (String m : models) {
-            try {
-                resp = new String(Net.post("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", h,
-                        req.toString().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
-                break;
-            } catch (Net.HttpError e) {
-                last = e;
-                if (!(Net.busy(e) || e.code == 404)) throw e;
-            }
-        }
-        if (resp == null) throw last;
-        JSONArray parts = new JSONObject(resp).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
-        StringBuilder txt = new StringBuilder();
-        for (int i = 0; i < parts.length(); i++) {
-            JSONObject part = parts.getJSONObject(i);
-            if (!part.optBoolean("thought", false)) txt.append(part.optString("text", ""));
-        }
-        String t = txt.toString();
-        int a = t.indexOf('{'), b = t.lastIndexOf('}');
-        if (a < 0 || b <= a) throw new Exception("Gemini's answer could not be read. Try again.");
-        JSONObject j = new JSONObject(t.substring(a, b + 1));
+        JSONObject j = Gem.json(c, prompt, 0.2, false);
         p.meaning = j.optString("explanation", "").trim();
         p.title = j.optString("title", "").trim();
         p.description = j.optString("description", "").trim();
