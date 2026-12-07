@@ -633,6 +633,8 @@ final class Renderer {
         double aEnd = lb == null ? s.end : s.split;
         float ra = (float) ((t - s.start + 0.15) / Math.max(0.3, (aEnd - s.start) * 0.88));
         if (t > s.end) ra = 1f;
+        // Quran: the ayah text appears quickly (0.4 s), not slowly across the whole recitation
+        if (quran) ra = s.showStart <= 0.01 ? 1f : (float) ((t - s.showStart) / 0.4);
         drawText(c, la, top, alpha, Util.clamp(ra), quran && rc.anim == Recipe.A_WIPE ? Recipe.A_FADE : rc.anim);
         if (lb != null) {
             float yMid = top + la.getHeight() + gap / 2f;
