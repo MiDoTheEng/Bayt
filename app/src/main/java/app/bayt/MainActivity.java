@@ -147,14 +147,18 @@ public class MainActivity extends Activity {
 
         LinearLayout pick = card();
         pick.addView(label("Let Bayt pick a poem", 17, GOLD));
-        pick.addView(label("Choose what you want; Bayt takes real verses from the poet's diwan on Arabic Wikisource (ويكي مصدر).", 13, MUTE));
+        pick.addView(label("Choose what you want; Bayt takes real verses from the open poetry library Qafiyah (qafiyah.com, 340,000+ poems). No AI, no tokens.", 13, MUTE));
         gap(pick, 8);
         pick.addView(label("Theme", 13, MUTE));
-        Spinner thS = spinner(Finder.THEMES, Prefs.s(this, Prefs.P_THEME, Finder.THEMES[0]));
+        String[][] liveThemes = Finder.cached(this, "themes"), liveEras = Finder.cached(this, "eras");
+        if (liveThemes == null || liveEras == null) ex.submit(() -> Finder.refreshLists(this));   // menus match the library next time
+        String[] themeNames = liveThemes != null ? liveThemes[0] : Finder.THEMES;
+        String[] eraNames = liveEras != null ? liveEras[0] : Finder.ERAS;
+        Spinner thS = spinner(themeNames, Prefs.s(this, Prefs.P_THEME, themeNames[0]));
         pick.addView(thS);
         gap(pick, 6);
         pick.addView(label("Era", 13, MUTE));
-        Spinner erS = spinner(Finder.ERAS, Prefs.s(this, Prefs.P_ERA, Finder.ERAS[0]));
+        Spinner erS = spinner(eraNames, Prefs.s(this, Prefs.P_ERA, eraNames[0]));
         pick.addView(erS);
         gap(pick, 6);
         pick.addView(label("Poet", 13, MUTE));
@@ -724,7 +728,7 @@ public class MainActivity extends Activity {
         if (today >= 2)
             safe.addView(status(AMBER, "You've made " + today + " different Shorts today. 1–2 a day keeps the channel looking hand-made, not mass-produced."));
         if (poem.verified == 1)
-            safe.addView(status(GREEN, "Real verses: copied from the poet's diwan on Arabic Wikisource (ويكي مصدر) — nothing written by AI."));
+            safe.addView(status(GREEN, "Real verses: copied word for word from the poetry library Qafiyah (qafiyah.com) — nothing written by AI."));
         else if (poem.verified == 0)
             safe.addView(status(AMBER, "Couldn't confirm the exact wording online. Check the verses against Diwan before publishing — or press Find a poem again."));
         if (poem.tashkeelKept > 0)

@@ -51,6 +51,8 @@ final class Ai {
 
         JSONObject j = Gem.json(c, prompt, 0.3, false);
         apply(p, j);
+        if (!p.sourceUrl.isEmpty() && !p.description.contains("qafiyah"))
+            p.description += "\nالمصدر: قافية — مرجع الشعر العربي (qafiyah.com)";
     }
 
     static void apply(Poem p, JSONObject j) {
