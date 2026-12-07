@@ -78,11 +78,13 @@ final class Finder {
         }
         List<String> used = new ArrayList<>(Arrays.asList(Prefs.s(c, Prefs.P_USED, "").split("\n")));
 
-        for (int attempt = 0; attempt < Math.min(3, poets.size()); attempt++) {
+        StringBuilder diag = new StringBuilder();
+        for (int attempt = 0; attempt < Math.min(6, poets.size()); attempt++) {
             String name = poets.get(attempt);
             Gem.step = "Opening the diwan of " + name + " on Wikisource";
-            List<String> titles = poemsOf(c, name);
-            if (titles.isEmpty()) continue;
+            List<String> titles;
+            try { titles = poemsOf(c, name); } catch (Exception e) { diag.append(name).append(": ").append(e.getMessage()).append("; "); continue; }
+            if (titles.isEmpty()) { diag.append(name).append(": no diwan found; "); continue; }
             Collections.shuffle(titles, r);
             // read 4 real poems at once
             List<String> pick = new ArrayList<>();
@@ -91,20 +93,22 @@ final class Finder {
             Gem.step = "Reading " + pick.size() + " poems by " + name;
             List<String[]> poems = new ArrayList<>();      // {title}
             List<List<Poem.Verse>> verses = new ArrayList<>();
-            JSONObject j = api("action=query&prop=revisions&rvprop=content&rvslots=main&titles="
-                    + URLEncoder.encode(android.text.TextUtils.join("|", pick), "UTF-8"));
-            JSONArray pages = j.getJSONObject("query").optJSONArray("pages");
-            if (pages == null) continue;
-            for (int i = 0; i < pages.length(); i++) {
-                JSONObject pg = pages.getJSONObject(i);
-                JSONArray rv = pg.optJSONArray("revisions");
-                if (rv == null || rv.length() == 0) continue;
-                String wt = rv.getJSONObject(0).getJSONObject("slots").getJSONObject("main").optString("content", "");
-                List<Poem.Verse> vs = parse(wt);
-                int full = 0;
-                for (Poem.Verse v : vs) if (!v.b.isEmpty()) full++;
-                if (full >= count) { poems.add(new String[]{pg.optString("title")}); verses.add(vs); }
+            // read the poems as the page shows them (rendered), in parallel — works whatever templates the page uses
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+            List<java.util.concurrent.Future<List<Poem.Verse>>> fs = new ArrayList<>();
+            for (String t : pick) fs.add(pool.submit(() -> readPoem(t)));
+            for (int i = 0; i < fs.size(); i++) {
+                try {
+                    List<Poem.Verse> vs = fs.get(i).get(25, java.util.concurrent.TimeUnit.SECONDS);
+                    int full = 0;
+                    for (Poem.Verse v : vs) if (!v.b.isEmpty()) full++;
+                    if (full >= count) { poems.add(new String[]{pick.get(i)}); verses.add(vs); }
+                    else diag.append(pick.get(i)).append(": ").append(vs.size()).append(" verses; ");
+                } catch (Exception e) {
+                    diag.append(pick.get(i)).append(": ").append(e.getMessage()).append("; ");
+                }
             }
+            pool.shutdownNow();
             if (poems.isEmpty()) continue;
 
             int pi = 0, start = 0;
@@ -146,7 +150,9 @@ final class Finder {
             return p;
         }
         Gem.step = "";
-        throw new Exception("Couldn't open this poet's diwan right now. Try another poet or check the internet.");
+        String d = diag.toString();
+        if (d.length() > 400) d = d.substring(0, 400);
+        throw new Exception("Couldn't get verses from Wikisource right now. Try another poet or check the internet.\n\nDetails: " + d);
     }
 
     /** Titles of the poet's poems on Wikisource (category of the poet; cached for 30 days). */
@@ -188,6 +194,66 @@ final class Finder {
             if (cont.isEmpty()) break;
         }
         return out;
+    }
+
+    /** Reads one poem page as rendered HTML and turns it into verses. */
+    static List<Poem.Verse> readPoem(String title) throws Exception {
+        JSONObject j = api("action=parse&prop=text&disableeditsection=1&disabletoc=1&redirects=1&page=" + URLEncoder.encode(title, "UTF-8"));
+        JSONObject p = j.optJSONObject("parse");
+        if (p == null) throw new Exception("page not found");
+        String html = p.optString("text", "");
+        html = html.replaceAll("(?s)<style.*?</style>", "").replaceAll("(?s)<script.*?</script>", "")
+                   .replaceAll("(?s)<sup.*?</sup>", "");
+        // every block, line or table-cell break becomes a new line
+        html = html.replaceAll("(?i)<br\\s*/?>|</p>|</div>|</td>|</tr>|</li>|</dd>|</h\\d>|</th>", "<br>");
+        String text = android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_LEGACY).toString();
+        return parseLines(text);
+    }
+
+    /** Lines of a poem page → verses; pairs hemistichs so the second halves share the rhyme. */
+    static List<Poem.Verse> parseLines(String text) {
+        List<String> lines = new ArrayList<>();
+        boolean hasSeparators = false;
+        for (String line : text.split("\n")) {
+            String t = line.replace(' ', ' ').trim().replaceAll("\\s+", " ");
+            if (t.isEmpty() || !Poem.hasArabic(t)) continue;
+            if (t.length() < 8 || t.length() > 160) continue;
+            if (t.matches(".*(المؤلف|ويكي|تصنيف|انتقل إلى|الصفحة|السابق|التالي|←|→|هذا العمل|الملكية العامة|مشاع).*")) continue;
+            if (t.contains("***") || t.contains("…")) hasSeparators = true;
+            lines.add(t);
+        }
+        if (hasSeparators) {
+            List<Poem.Verse> out = new ArrayList<>();
+            for (Poem.Verse v : Poem.parse(android.text.TextUtils.join("\n", lines))) if (!v.b.isEmpty()) out.add(v);
+            if (out.size() >= 2) return out;
+        }
+        // one hemistich per line: try both alignments and keep the one whose second halves rhyme best
+        List<Poem.Verse> best = new ArrayList<>();
+        int bestScore = -1;
+        for (int off = 0; off <= 1; off++) {
+            List<Poem.Verse> vs = new ArrayList<>();
+            Map<Character, Integer> rhyme = new HashMap<>();
+            for (int i = off; i + 1 < lines.size(); i += 2) {
+                Poem.Verse v = new Poem.Verse(lines.get(i), lines.get(i + 1));
+                vs.add(v);
+                String k = Poem.key(v.b);
+                if (!k.isEmpty()) rhyme.merge(k.charAt(k.length() - 1), 1, Integer::sum);
+            }
+            int score = 0;
+            for (int n : rhyme.values()) score = Math.max(score, n);
+            if (score > bestScore) { bestScore = score; best = vs; }
+        }
+        // drop leading/trailing pairs that break the rhyme (title or author lines)
+        if (best.size() > 3) {
+            Map<Character, Integer> rhyme = new HashMap<>();
+            for (Poem.Verse v : best) { String k = Poem.key(v.b); if (!k.isEmpty()) rhyme.merge(k.charAt(k.length() - 1), 1, Integer::sum); }
+            char main = 0;
+            int mx = 0;
+            for (Map.Entry<Character, Integer> e : rhyme.entrySet()) if (e.getValue() > mx) { mx = e.getValue(); main = e.getKey(); }
+            while (!best.isEmpty()) { String k = Poem.key(best.get(0).b); if (!k.isEmpty() && k.charAt(k.length() - 1) == main) break; best.remove(0); }
+            while (!best.isEmpty()) { String k = Poem.key(best.get(best.size() - 1).b); if (!k.isEmpty() && k.charAt(k.length() - 1) == main) break; best.remove(best.size() - 1); }
+        }
+        return best;
     }
 
     private static final Pattern BAYT = Pattern.compile("\\{\\{\\s*(?:ب|بيت|شطر|أبيات|شطران|بيتان)\\s*\\|([^|{}]*)\\|([^|{}]*)[^{}]*\\}\\}");
