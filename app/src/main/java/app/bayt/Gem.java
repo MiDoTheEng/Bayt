@@ -17,6 +17,9 @@ import java.util.Map;
 final class Gem {
     private Gem() {}
 
+    /** What Gemini is doing right now, shown live on the waiting screen. */
+    static volatile String step = "";
+
     /** @param fast true = use the quick lite model first (for simple picks); false = best model, low thinking */
     static JSONObject json(Context c, String prompt, double temp, boolean fast) throws Exception {
         String key = Prefs.s(c, Prefs.GEM_KEY);
@@ -41,17 +44,41 @@ final class Gem {
                         .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))))
                     .put("generationConfig", gc);
                 try {
-                    String resp = new String(Net.post("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", h,
-                            req.toString().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
-                    return parse(resp);
+                // short timeouts and at most one quick retry, then the next model — never long silent waits
+                boolean retried = false;
+                while (true) {
+                    try {
+                        step = "Asking Gemini (" + m + ")" + (retried ? " — retrying" : "");
+                        String resp = new String(Net.postTimed("https://generativelanguage.googleapis.com/v1beta/models/" + m + ":generateContent", h,
+                                req.toString().getBytes(StandardCharsets.UTF_8), 15000, 60000), StandardCharsets.UTF_8);
+                        step = "";
+                        return parse(resp);
+                    } catch (Net.HttpError e) {
+                        last = e;
+                        if ((e.code == 503 || e.code == 500 || e.code == 502 || e.code == 504) && !retried) {
+                            retried = true;
+                            Thread.sleep(1500);
+                            continue;
+                        }
+                        throw e;
+                    } catch (java.io.IOException e) {   // timeout or dropped connection
+                        last = e;
+                        if (!retried) { retried = true; continue; }
+                        throw e;
+                    }
+                }
                 } catch (Net.HttpError e) {
-                    last = e;
                     if (e.code == 400 && withThinking == 1) continue;   // this model doesn't take the setting: try without it
-                    if (Net.busy(e) || e.code == 404 || e.code == 400) break;   // next model
+                    if (e.code == 429 || e.code == 404 || e.code == 400 || Net.busy(e)) break;   // next model
                     throw e;
+                } catch (java.io.IOException e) {
+                    break;   // this model keeps timing out: next model
                 }
             }
         }
+        step = "";
+        if (last instanceof Net.HttpError && ((Net.HttpError) last).code == 429)
+            throw new Exception("Your Gemini free quota is used up for now (too many requests). Wait a few minutes, or check your limits at aistudio.google.com.");
         throw last == null ? new Exception("Gemini didn't answer. Try again.") : last;
     }
 

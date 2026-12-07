@@ -1250,6 +1250,21 @@ public class MainActivity extends Activity {
         TextView t = label(msg, 15, TXT);
         t.setGravity(Gravity.CENTER);
         col.addView(t);
+        gap(col, 10);
+        TextView live = label("", 13, MUTE);
+        live.setGravity(Gravity.CENTER);
+        col.addView(live);
+        final long started = System.currentTimeMillis();
+        Gem.step = "";
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (live.getParent() == null || !screen.equals("progress")) return;   // screen changed: stop ticking
+                long s = (System.currentTimeMillis() - started) / 1000;
+                String st = Gem.step;
+                live.setText((st.isEmpty() ? "Working" : st) + "  ·  " + s + " s");
+                ui.postDelayed(this, 1000);
+            }
+        });
     }
 
     // ================================================================== helpers

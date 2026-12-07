@@ -48,6 +48,11 @@ final class Net {
         }
     }
 
+    /** One POST with explicit timeouts and no automatic retries (the caller decides what to do). */
+    static byte[] postTimed(String url, Map<String, String> headers, byte[] body, int connectMs, int readMs) throws IOException {
+        return postOnce(url, headers, body, connectMs, readMs);
+    }
+
     /** One fast GET, no retries (short timeouts) — for quick checks that must not hold things up. */
     static byte[] quickGet(String url, Map<String, String> headers) throws IOException {
         return postOnce(url, headers, null, 6000, 8000);
