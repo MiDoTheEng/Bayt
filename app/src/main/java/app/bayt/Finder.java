@@ -45,43 +45,63 @@ final class Finder {
             if (vs != null && vs.length() > 0) avoid.add(Poem.key(vs.optJSONArray(0).optString(0)));
         }
 
-        Poem best = null;
-        int bestScore = -1;
-        for (int attempt = 0; attempt < 3; attempt++) {
-            String prompt = "Choose ONE authentic excerpt of exactly " + count + " consecutive verse(s) (بيت) of Arabic poetry.\n"
-                + "Theme: " + theme + ". Era: " + era + ". Poet: " + poet + ".\n"
-                + "Rules: the poet must have died before 1955. The verses must be REAL and quoted exactly as in the poet's diwan — "
-                + "prefer famous, often-quoted lines you are sure of; never compose or alter verses. Each verse has two hemistichs. "
-                + "Advertiser-friendly only (no obscenity or vulgar insults). "
-                + (attempt > 0 ? "Choose a different, even better-known excerpt than before. " : "")
-                + (avoid.isEmpty() ? "" : "Do not choose excerpts that start with any of these (letters only): " + new JSONArray(avoid) + ". ")
-                + "\nReturn ONLY JSON: {\"poet\": \"…\", \"verses\": [[\"first hemistich\", \"second hemistich\"], …]}";
-            JSONObject j = Story.gemini(c, prompt, 0.9);
-            JSONArray vs = j.optJSONArray("verses");
-            if (vs == null || vs.length() == 0) continue;
+        // ONE request for 3 candidate excerpts, then check them all at the same time (much faster than one by one)
+        String prompt = "Give 3 different authentic excerpts, each of exactly " + count + " consecutive verse(s) (بيت) of Arabic poetry.\n"
+            + "Theme: " + theme + ". Era: " + era + ". Poet: " + poet + ".\n"
+            + "Rules: poets who died before 1955 only. The verses must be REAL and quoted exactly as in the poet's diwan; "
+            + "prefer famous, often-quoted lines you are sure of; never compose or alter verses. Each verse has two hemistichs. "
+            + "Advertiser-friendly only (no obscenity or vulgar insults). Put the one you are most sure of first. "
+            + (avoid.isEmpty() ? "" : "Do not choose excerpts that start with any of these (letters only): " + new JSONArray(avoid) + ". ")
+            + "\nReturn ONLY JSON: {\"options\": [{\"poet\": \"…\", \"verses\": [[\"first hemistich\", \"second hemistich\"], …]}, …]}";
+        JSONObject j = Story.gemini(c, prompt, 0.8);
+        JSONArray opts = j.optJSONArray("options");
+        List<Poem> cands = new ArrayList<>();
+        if (opts != null) for (int o = 0; o < opts.length() && cands.size() < 3; o++) {
+            JSONObject oj = opts.optJSONObject(o);
+            if (oj == null) continue;
+            JSONArray vs = oj.optJSONArray("verses");
+            if (vs == null) continue;
             Poem p = new Poem();
-            p.poet = j.optString("poet", poet.equals("أي شاعر") ? "" : poet).trim();
+            p.poet = oj.optString("poet", poet.equals("أي شاعر") ? "" : poet).trim();
             for (int i = 0; i < vs.length() && i < count; i++) {
                 JSONArray v = vs.optJSONArray(i);
                 if (v != null && !v.optString(0).trim().isEmpty()) p.verses.add(new Poem.Verse(v.optString(0), v.optString(1, "")));
             }
-            if (p.verses.isEmpty()) continue;
-            if (avoid.contains(Poem.key(p.verses.get(0).a))) continue;
-            int found = 0, total = 0;
-            for (Poem.Verse v : p.verses) {
-                for (String hm : new String[]{v.a, v.b}) {
-                    if (hm.trim().isEmpty()) continue;
-                    total++;
-                    if (exists(hm)) found++;
-                }
-            }
-            int score = total == 0 ? 0 : found * 100 / total;
-            if (score >= 50) { p.verified = 1; return p; }
-            if (score > bestScore) { bestScore = score; best = p; }
+            if (p.verses.isEmpty() || avoid.contains(Poem.key(p.verses.get(0).a))) continue;
+            cands.add(p);
         }
-        if (best == null) throw new Exception("Couldn't find a poem for these choices. Try a different theme or poet.");
-        best.verified = 0;
-        return best;
+        if (cands.isEmpty()) throw new Exception("Couldn't find a poem for these choices. Try a different theme or poet.");
+
+        // check up to 2 hemistichs per candidate (first and last), all in parallel
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+        List<List<java.util.concurrent.Future<Boolean>>> checks = new ArrayList<>();
+        try {
+            for (Poem p : cands) {
+                List<java.util.concurrent.Future<Boolean>> fs = new ArrayList<>();
+                Poem.Verse first = p.verses.get(0), last = p.verses.get(p.verses.size() - 1);
+                for (String hm : new String[]{first.a, last.b.isEmpty() ? last.a : last.b}) {
+                    final String h2 = hm;
+                    fs.add(pool.submit(() -> exists(h2)));
+                }
+                checks.add(fs);
+            }
+            Poem best = cands.get(0);
+            int bestScore = -1;
+            for (int i = 0; i < cands.size(); i++) {
+                int found = 0, total = 0;
+                for (java.util.concurrent.Future<Boolean> f : checks.get(i)) {
+                    total++;
+                    try { if (f.get(20, java.util.concurrent.TimeUnit.SECONDS)) found++; } catch (Exception ignored) { }
+                }
+                int score = total == 0 ? 0 : found * 100 / total;
+                if (score >= 50) { cands.get(i).verified = 1; return cands.get(i); }   // first verified, in Gemini's order
+                if (score > bestScore) { bestScore = score; best = cands.get(i); }
+            }
+            best.verified = 0;
+            return best;
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     /** True if this hemistich appears word for word on Arabic Wikisource or Wikipedia. */
@@ -95,7 +115,7 @@ final class Finder {
             try {
                 String url = "https://" + site + "/w/api.php?action=query&list=search&format=json&srlimit=1&srinfo=totalhits&srprop=&srsearch="
                         + URLEncoder.encode("\"" + plain + "\"", "UTF-8");
-                JSONObject j = new JSONObject(new String(Net.get(url, ua), StandardCharsets.UTF_8));
+                JSONObject j = new JSONObject(new String(Net.quickGet(url, ua), StandardCharsets.UTF_8));
                 if (j.getJSONObject("query").getJSONObject("searchinfo").optInt("totalhits", 0) > 0) return true;
             } catch (Exception ignored) { }
         }

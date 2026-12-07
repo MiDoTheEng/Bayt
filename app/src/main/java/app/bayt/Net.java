@@ -40,7 +40,7 @@ final class Net {
         long[] waits = {2000, 5000, 10000};
         for (int attempt = 0; ; attempt++) {
             try {
-                return postOnce(url, headers, body);
+                return postOnce(url, headers, body, 30000, 240000);
             } catch (IOException e) {
                 if (!busy(e) || attempt >= waits.length) throw e;
                 try { Thread.sleep(waits[attempt]); } catch (InterruptedException ie) { throw e; }
@@ -48,10 +48,15 @@ final class Net {
         }
     }
 
-    private static byte[] postOnce(String url, Map<String, String> headers, byte[] body) throws IOException {
+    /** One fast GET, no retries (short timeouts) — for quick checks that must not hold things up. */
+    static byte[] quickGet(String url, Map<String, String> headers) throws IOException {
+        return postOnce(url, headers, null, 6000, 8000);
+    }
+
+    private static byte[] postOnce(String url, Map<String, String> headers, byte[] body, int connectMs, int readMs) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-        c.setConnectTimeout(30000);
-        c.setReadTimeout(240000);
+        c.setConnectTimeout(connectMs);
+        c.setReadTimeout(readMs);
         for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
         if (body != null) {
             c.setDoOutput(true);
