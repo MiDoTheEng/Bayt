@@ -61,7 +61,7 @@ final class Generator {
 
     private Result runInner() throws Exception {
         if (poem.story) return runStory();
-        if (poem.tafsir) return runTafsir();
+        if (poem.hadith) return runHadith();
         if (poem.isQuran()) return runQuran();
         // ---- 1. voice
         final boolean silent = silentPref();
@@ -470,36 +470,53 @@ final class Generator {
         return t;
     }
 
-    /** Tafsir: (optional recitation) then the explanation, narrated by the AI voice, with the ayat on screen. */
-    private Result runTafsir() throws Exception {
+    /**
+     * Hadith: the exact diacritized text, one recording per part. Every part is checked by ear (Gemini compares the
+     * recording with the written tashkeel) and re-recorded when a word is off; the best take is used.
+     */
+    private Result runHadith() throws Exception {
         poem.verses.clear();
         Recipe rc = quranLook();
+        boolean withTr = !poem.translations.isEmpty();
+        List<String> parts = Hadith.parts(c, poem.hText, withTr ? 3 : Renderer.Q_MAX_LINES);
+        if (parts.isEmpty()) throw new Exception("This hadith has no text.");
+        List<List<String>> tr = Hadith.splitTranslations(poem, parts);
         Timeline tl = new Timeline();
         List<float[]> placed = new ArrayList<>();
         List<Double> starts = new ArrayList<>();
-        double t = 0.15;
-        if (poem.withRecitation)
-            t = addRecitation(poem.quranSurah, poem.quranFrom, poem.quranTo, false, tl, placed, starts, t, 0.02f, 0.12f) + 0.25;
-        poem.spoken = Tafsir.parts(poem.meaning);
-        if (poem.spoken.isEmpty()) throw new Exception("Write the explanation first.");
-        float speed = Math.min(Prefs.speed(c), 1.1f);
-        for (int k = 0; k < poem.spoken.size(); k++) {
+        StringBuilder doubts = new StringBuilder();
+        double t = 0.25;
+        for (int k = 0; k < parts.size(); k++) {
             checkCancel();
-            status("Recording the explanation " + (k + 1) + " of " + poem.spoken.size() + "…", 0.14f + 0.2f * k / poem.spoken.size());
-            float[] x = AudioTools.stretch(clip(Tts.speak(c, poem.spoken.get(k), "", false)), speed);
+            final int kk = k;
+            final float p0 = 0.03f + 0.31f * k / parts.size();
+            Hadith.Take tk = Hadith.record(c, parts.get(k), false,
+                    s -> status(s + " — part " + (kk + 1) + " of " + parts.size() + "…", p0));
+            if (tk.issues != null && !tk.issues.isEmpty())
+                for (String x : tk.issues) doubts.append(doubts.length() > 0 ? "\n" : "").append(x);
+            float[] x = clip(tk.pcm);
             Timeline.Seg sg = new Timeline.Seg();
-            sg.type = Timeline.TAFSIR;
-            sg.index = k;
+            sg.type = Timeline.VERSE;
+            sg.index = poem.verses.size();
             sg.start = t;
             sg.end = t + (double) x.length / AudioTools.SR;
             sg.split = sg.end;
             tl.segs.add(sg);
+            Poem.Verse v = new Poem.Verse(parts.get(k), "");
+            for (List<String> sp : tr) v.tr.add(k < sp.size() ? sp.get(k) : "");
+            poem.verses.add(v);
             placed.add(x);
             starts.add(t);
-            t = sg.end + 0.35;
+            t = sg.end + 0.3;
         }
-        String handle = Prefs.s(c, Prefs.T_HANDLE);
-        return finishQuran(rc, tl, placed, starts, t - 0.35 + 1.4, handle);
+        poem.hIssues = doubts.toString();
+        double total = t - 0.3 + 1.4;
+        if (total > Hadith.MAX_SECONDS + 0.5)
+            throw new Exception("This hadith takes " + (int) total + " seconds when read calmly — too long for a Short. "
+                    + "Pick another one (the recordings are kept if you come back to it).");
+        Result r = finishQuran(rc, tl, placed, starts, total, Prefs.s(c, Prefs.H_HANDLE));
+        Hadith.markUsed(c, poem);
+        return r;
     }
 
     /** Strange-but-true story: narration in English or Arabic, photos from the article, big subtitles. */

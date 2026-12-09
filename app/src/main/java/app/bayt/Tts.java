@@ -61,20 +61,51 @@ final class Tts {
         return speak(c, text, "", false, lang.equals("ar") ? Prefs.STORY_STYLE_AR : Prefs.STORY_STYLE_EN, lang);
     }
 
-    private static Pcm speak(Context c, String a, String b, boolean poetry, String style, String lang) throws Exception {
+    private static File cacheFile(Context c, String a, String b, boolean poetry, String style, String lang) {
         String engine = Prefs.s(c, Prefs.ENGINE);
         String id = engine + "|" + (engine.equals("azure")
                 ? azVoice(c, lang)
                 : Prefs.s(c, Prefs.GEM_TTS_MODEL) + "|" + Prefs.s(c, Prefs.GEM_VOICE) + "|" + style)
                 + "|" + poetry + "|" + lang + "|" + a + "|" + b;
-        File dir = new File(c.getCacheDir(), "tts");
+        // hadith takes are kept with the app's files (chosen after checking), the rest is a plain cache
+        File dir = style.equals(Prefs.HADITH_STYLE) ? new File(c.getFilesDir(), "tts-hadith") : new File(c.getCacheDir(), "tts");
         dir.mkdirs();
-        File f = new File(dir, Util.sha1(id) + ".pcm");
-        if (!fresh && f.exists() && f.length() > 8) {
+        return new File(dir, Util.sha1(id) + ".pcm");
+    }
+
+    // ---------------- Hadith: careful reading of the written tashkeel; takes are checked and the best is kept
+
+    static Pcm hadith(Context c, String text, boolean force) throws Exception {
+        return speak(c, text, "", false, Prefs.HADITH_STYLE, "ar", force);
+    }
+
+    static Pcm hadithCached(Context c, String text) {
+        File f = cacheFile(c, text, "", false, Prefs.HADITH_STYLE, "ar");
+        try { return f.exists() && f.length() > 8 ? read(f) : null; } catch (Exception e) { return null; }
+    }
+
+    static void keepHadith(Context c, String text, Pcm p) {
+        write(cacheFile(c, text, "", false, Prefs.HADITH_STYLE, "ar"), p);
+    }
+
+    static File hadithAuditFile(Context c, String text) {
+        File f = cacheFile(c, text, "", false, Prefs.HADITH_STYLE, "ar");
+        return new File(f.getParentFile(), f.getName().replace(".pcm", ".check"));
+    }
+
+    private static Pcm speak(Context c, String a, String b, boolean poetry, String style, String lang) throws Exception {
+        return speak(c, a, b, poetry, style, lang, false);
+    }
+
+    private static Pcm speak(Context c, String a, String b, boolean poetry, String style, String lang, boolean force) throws Exception {
+        String engine = Prefs.s(c, Prefs.ENGINE);
+        File f = cacheFile(c, a, b, poetry, style, lang);
+        boolean again = fresh || force;
+        if (!again && f.exists() && f.length() > 8) {
             try { return read(f); } catch (Exception ignored) { }
         }
-        if (fresh && f.exists()) f.delete();
-        Pcm p = engine.equals("azure") ? azure(c, a, b, poetry, lang) : gemini(c, a, b, style, poetry);
+        if (again && f.exists()) f.delete();
+        Pcm p = engine.equals("azure") ? azure(c, a, b, poetry, lang) : gemini(c, a, b, style, poetry || style.equals(Prefs.HADITH_STYLE));
         if (p.s.length < p.rate / 5) throw new Exception("The voice service returned almost no audio.");
         write(f, p);
         return p;

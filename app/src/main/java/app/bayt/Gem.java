@@ -22,15 +22,20 @@ final class Gem {
 
     /** @param fast true = use the quick lite model first (for simple picks); false = best model, low thinking */
     static JSONObject json(Context c, String prompt, double temp, boolean fast) throws Exception {
-        return (JSONObject) call(c, prompt, temp, fast, true);
+        return (JSONObject) call(c, prompt, temp, fast, true, null);
+    }
+
+    /** JSON answer about some media (e.g. a recording), sent before the prompt. */
+    static JSONObject json(Context c, String prompt, double temp, boolean fast, JSONObject mediaPart) throws Exception {
+        return (JSONObject) call(c, prompt, temp, fast, true, mediaPart);
     }
 
     /** Plain-text answer (no JSON): safest for poetry, where quotes inside verses can break JSON. */
     static String text(Context c, String prompt, double temp, boolean fast) throws Exception {
-        return (String) call(c, prompt, temp, fast, false);
+        return (String) call(c, prompt, temp, fast, false, null);
     }
 
-    private static Object call(Context c, String prompt, double temp, boolean fast, boolean asJson) throws Exception {
+    private static Object call(Context c, String prompt, double temp, boolean fast, boolean asJson, JSONObject media) throws Exception {
         String key = Prefs.s(c, Prefs.GEM_KEY);
         if (key.isEmpty()) throw new Exception("Add your Gemini API key in Settings first.");
         LinkedHashSet<String> models = new LinkedHashSet<>();
@@ -51,7 +56,8 @@ final class Gem {
                 if (withThinking == 1) gc.put("thinkingConfig", new JSONObject().put("thinkingLevel", level));
                 JSONObject req = new JSONObject()
                     .put("contents", new JSONArray().put(new JSONObject().put("role", "user")
-                        .put("parts", new JSONArray().put(new JSONObject().put("text", prompt)))))
+                        .put("parts", media == null ? new JSONArray().put(new JSONObject().put("text", prompt))
+                                : new JSONArray().put(media).put(new JSONObject().put("text", prompt)))))
                     .put("generationConfig", gc);
                 try {
                 // short timeouts and at most one quick retry, then the next model — never long silent waits

@@ -25,6 +25,16 @@ final class Prefs {
     static final String STORY_USED = "storyUsed";
     static final String STORY_STYLE_EN = "Engaging documentary storyteller in clear English: curious, warm, with suspense and natural pauses; brisk pace.";
     static final String STORY_STYLE_AR = "Engaging documentary storyteller in clear Modern Standard Arabic: curious, warm, with suspense and natural pauses; brisk pace. Pronounce every haraka as written.";             // handle shown on tafsir videos
+    static final String H_HANDLE = "hHandle";             // handle shown on hadith videos
+    static final String H_BOOK = "hBook";                 // hadith collection
+    static final String H_TR = "hTr";                     // hadith translation languages, comma separated
+    static final String H_USED = "hUsed";                 // "book:number;..." already made
+    static final String H_CHECK = "hCheck";               // "no" = don't let Gemini check the pronunciation
+    static final String HADITH_STYLE =
+        "Reverent, calm and very clear reader of Prophetic hadith in classical Arabic (fusha), like a scholar teaching in a mosque. "
+      + "Read EXACTLY the diacritized text, word for word: pronounce every haraka, shadda, tanween, sukun and hamza as written, "
+      + "with the full i'rab endings; correct makharij for ع ح ق ط ض ظ ص ث ذ; no dialect; add, skip or change nothing. "
+      + "Steady, unhurried pace; a short pause at each comma; stop with sukun only at the very end.";
     static final String T_SOURCE = "tSource";
     static final String T_REC = "tRec";             // handle shown on Quran videos (separate channel)
     static final String PEXELS_KEY = "pexelsKey";

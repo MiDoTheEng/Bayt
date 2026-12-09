@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         if (screen.equals("progress")) return;
         if (screen.equals("compose")) super.onBackPressed();
         else if (screen.equals("result-history")) showLibrary(libraryKind);
-        else if (screen.equals("tafsir-review") || screen.equals("story-review")) showCompose();
+        else if (screen.equals("hadith-review") || screen.equals("story-review")) showCompose();
         else if (screen.equals("settings") || screen.equals("library") || screen.equals("review")) showCompose();
         else showCompose();
     }
@@ -133,7 +133,7 @@ public class MainActivity extends Activity {
     private void showCompose() {
         String mode = Prefs.s(this, Prefs.MODE, "poetry");
         if (mode.equals("quran")) { showQuran(); return; }
-        if (mode.equals("tafsir")) { showTafsir(); return; }
+        if (mode.equals("hadith") || mode.equals("tafsir")) { showHadith(); return; }
         if (mode.equals("stories")) { showStories(); return; }
         screen = "compose";
         LinearLayout col = page("Bayt  ·  بيت", true);
@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
 
     private View kindTabs(String kind, KindPick pick) {
         LinearLayout r = row();
-        String[][] tabs = {{"poetry", "شعر\nPoetry"}, {"quran", "قرآن\nQuran"}, {"tafsir", "تفسير\nTafsir"}, {"stories", "قصص\nStories"}};
+        String[][] tabs = {{"poetry", "شعر\nPoetry"}, {"quran", "قرآن\nQuran"}, {"hadith", "حديث\nHadith"}, {"stories", "قصص\nStories"}};
         for (int i = 0; i < tabs.length; i++) {
             final String k = tabs[i][0];
             Button b = btn(tabs[i][1], k.equals(kind), v -> pick.pick(k));
@@ -254,7 +254,7 @@ public class MainActivity extends Activity {
     static String kindOf(Poem p) {
         if (p == null) return "poetry";
         if (p.story) return "stories";
-        if (p.tafsir) return "tafsir";
+        if (p.hadith) return "hadith";
         return p.isQuran() ? "quran" : "poetry";
     }
 
@@ -535,125 +535,144 @@ public class MainActivity extends Activity {
         }));
     }
 
-    private void showTafsir() {
+    private void showHadith() {
         screen = "compose";
         LinearLayout col = page("Bayt  ·  بيت", true);
-        col.addView(modeSwitch("tafsir"));
+        col.addView(modeSwitch("hadith"));
         gap(col, 12);
-        col.addView(label("Pick the ayat. Bayt shows them on screen and explains them in the AI voice, using only a classical "
-                + "tafsir that you choose. You review the explanation before the video is made.", 14, MUTE));
+        col.addView(label("Authentic hadith, word for word from the collection with full tashkeel — no AI writes or changes "
+                + "the text. Only hadiths where every word carries its harakat are used, so the voice never guesses. "
+                + "You can listen and check the pronunciation before the video is made.", 14, MUTE));
         gap(col, 14);
 
-        LinearLayout cv = card();
-        cv.addView(label("Surah", 13, MUTE));
-        String[] names = new String[114];
-        for (int i = 0; i < 114; i++) names[i] = (i + 1) + ".  " + Quran.NAMES[i] + "   (" + Quran.COUNTS[i] + " ayat)";
-        Spinner surah = spinner(names, "");
-        int saved = 1;
-        try { saved = Integer.parseInt(Prefs.s(this, Prefs.Q_SURAH, "1")); } catch (Exception ignored) { }
-        surah.setSelection(Math.max(0, Math.min(113, saved - 1)));
-        cv.addView(surah);
-        gap(cv, 10);
-        LinearLayout r = row();
-        EditText from = field("From", false, 1);
-        from.setInputType(InputType.TYPE_CLASS_NUMBER);
-        from.setText(Prefs.s(this, Prefs.Q_FROM, "1"));
-        EditText to = field("To", false, 1);
-        to.setInputType(InputType.TYPE_CLASS_NUMBER);
-        to.setText(Prefs.s(this, Prefs.Q_TO, ""));
-        LinearLayout fa = new LinearLayout(this);
-        fa.setOrientation(LinearLayout.VERTICAL);
-        fa.addView(label("From ayah", 13, MUTE));
-        fa.addView(from);
-        LinearLayout fb = new LinearLayout(this);
-        fb.setOrientation(LinearLayout.VERTICAL);
-        fb.addView(label("To ayah (empty = one)", 13, MUTE));
-        fb.addView(to);
-        r.addView(weight(fa));
-        gapH(r, 10);
-        r.addView(weight(fb));
-        cv.addView(r);
-        col.addView(cv);
+        LinearLayout bc = card();
+        bc.addView(label("Collection", 13, MUTE));
+        String[] names = new String[Hadith.BOOKS.length];
+        for (int i = 0; i < names.length; i++) names[i] = Hadith.BOOKS[i][1] + "  —  " + Hadith.BOOKS[i][2];
+        Spinner book = spinner(names, "");
+        int bi = 0;
+        for (int i = 0; i < Hadith.BOOKS.length; i++) if (Hadith.BOOKS[i][0].equals(Prefs.s(this, Prefs.H_BOOK, "nawawi"))) bi = i;
+        book.setSelection(bi);
+        bc.addView(book);
+        gap(bc, 10);
+        bc.addView(label("Hadith number (leave empty: Bayt picks the next one that fits a Short and can be read perfectly)", 13, MUTE));
+        EditText num = field("e.g. 13", false, 1);
+        num.setInputType(InputType.TYPE_CLASS_NUMBER);
+        bc.addView(num);
+        col.addView(bc);
 
-        LinearLayout sc = card();
-        sc.addView(label("Tafsir source", 13, MUTE));
-        String[] srcNames = new String[Tafsir.SOURCES.length];
-        for (int i = 0; i < srcNames.length; i++) srcNames[i] = Tafsir.SOURCES[i][1] + "  —  " + Tafsir.SOURCES[i][2];
-        Spinner src = spinner(srcNames, "");
-        int si = 0;
-        for (int i = 0; i < Tafsir.SOURCES.length; i++) if (Tafsir.SOURCES[i][0].equals(Prefs.s(this, Prefs.T_SOURCE, "ar.muyassar"))) si = i;
-        src.setSelection(si);
-        sc.addView(src);
-        gap(sc, 8);
-        CheckBox rec = new CheckBox(this);
-        rec.setText("Start with Al-Minshawi's recitation of the ayat");
-        rec.setTextColor(TXT);
-        rec.setChecked(Prefs.s(this, Prefs.T_REC, "no").equals("yes"));
-        sc.addView(rec);
-        sc.addView(label("Leave this off if you want the channel to earn: the recitation gets Content ID claims. "
-                + "With it off, the AI voice never recites the Quran — it only explains.", 12, MUTE));
-        col.addView(sc);
-
-        col.addView(btn("Prepare the explanation", true, v -> {
-            int s = surah.getSelectedItemPosition() + 1;
-            int max = Quran.COUNTS[s - 1];
-            int a, b;
-            try { a = Integer.parseInt(from.getText().toString().trim()); } catch (Exception e) { toast("Enter the first ayah number."); return; }
-            String ts = to.getText().toString().trim();
-            try { b = ts.isEmpty() ? a : Integer.parseInt(ts); } catch (Exception e) { toast("Check the last ayah number."); return; }
-            if (a < 1 || a > max) { toast(Quran.surahTitle(s) + " has " + max + " ayat."); return; }
-            if (b < a || b > max) { toast("The last ayah must be between " + a + " and " + max + "."); return; }
-            if (b - a + 1 > 5) { toast("Choose up to 5 ayat — the explanation must fit in a Short."); return; }
-            if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) { toast("Add your Gemini key in Settings first."); showSettings(); return; }
-            String edition = Tafsir.SOURCES[src.getSelectedItemPosition()][0];
-            Prefs.put(this, Prefs.Q_SURAH, String.valueOf(s));
-            Prefs.put(this, Prefs.Q_FROM, String.valueOf(a));
-            Prefs.put(this, Prefs.Q_TO, ts);
-            Prefs.put(this, Prefs.T_SOURCE, edition);
-            Prefs.put(this, Prefs.T_REC, rec.isChecked() ? "yes" : "no");
-            final boolean withRec = rec.isChecked();
-            final int fs = s, fa2 = a, fb2 = b;
-            showBusy("Reading " + Tafsir.sourceName(edition) + " and writing a simple explanation…");
-            ex.submit(() -> {
-                try {
-                    Poem p = Tafsir.prepare(this, fs, fa2, fb2, edition, withRec);
-                    ui.post(() -> { poem = p; showTafsirReview(); });
-                } catch (Exception e) {
-                    ui.post(() -> { showCompose(); error(e); });
-                }
+        LinearLayout trc = card();
+        trc.addView(label("Translation under the hadith (choose up to 2)", 13, MUTE));
+        List<String> chosen = new ArrayList<>(java.util.Arrays.asList(Prefs.s(this, Prefs.H_TR, "").split(",")));
+        chosen.removeIf(String::isEmpty);
+        for (String[] lg : Hadith.LANGS) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(lg[1]);
+            cb.setTextColor(TXT);
+            cb.setChecked(chosen.contains(lg[0]));
+            cb.setOnCheckedChangeListener((b, on) -> {
+                List<String> cur = new ArrayList<>(java.util.Arrays.asList(Prefs.s(this, Prefs.H_TR, "").split(",")));
+                cur.removeIf(String::isEmpty);
+                if (on && !cur.contains(lg[0])) {
+                    if (cur.size() >= 2) { toast("Up to 2 translations, so the screen stays readable."); b.setChecked(false); return; }
+                    cur.add(lg[0]);
+                } else if (!on) cur.remove(lg[0]);
+                Prefs.put(this, Prefs.H_TR, TextUtils.join(",", cur));
             });
+            trc.addView(cb);
+        }
+        trc.addView(label("Urdu and Indonesian exist for Bukhari and Muslim; An-Nawawi has English, Turkish, French and Bangla; "
+                + "Qudsi has English and French. There is no Hindi translation of these collections — Urdu is the closest.", 12, MUTE));
+        col.addView(trc);
+
+        LinearLayout pc = card();
+        CheckBox check = new CheckBox(this);
+        check.setText("Check the pronunciation by ear (Gemini listens to every part and re-records any word that's off)");
+        check.setTextColor(TXT);
+        check.setChecked(!Prefs.s(this, Prefs.H_CHECK, "yes").equals("no"));
+        check.setOnCheckedChangeListener((b, on) -> Prefs.put(this, Prefs.H_CHECK, on ? "yes" : "no"));
+        pc.addView(check);
+        pc.addView(label("Recommended. It uses a little of your Gemini quota (a few seconds of audio per part), and each "
+                + "checked recording is saved, so it's never paid twice.", 12, MUTE));
+        col.addView(pc);
+
+        col.addView(btn("Get the hadith", true, v -> {
+            String id = Hadith.BOOKS[book.getSelectedItemPosition()][0];
+            Prefs.put(this, Prefs.H_BOOK, id);
+            int n = 0;
+            String ns = num.getText().toString().trim();
+            if (!ns.isEmpty()) {
+                try { n = Integer.parseInt(ns); } catch (Exception e) { toast("Check the hadith number."); return; }
+            }
+            if (Prefs.s(this, Prefs.GEM_KEY).isEmpty() && Prefs.s(this, Prefs.ENGINE).equals("gemini")) {
+                toast("Add your Gemini key in Settings first."); showSettings(); return;
+            }
+            runHadithPick(id, n);
         }));
         gap(col, 10);
-        col.addView(btn("History", false, v -> showLibrary("tafsir")));
+        col.addView(btn("History", false, v -> showLibrary("hadith")));
     }
 
-    private void showTafsirReview() {
-        screen = "tafsir-review";
-        LinearLayout col = page("Review the tafsir", false);
-        LinearLayout ay = card();
-        ay.addView(label(Quran.surahTitle(poem.quranSurah), 15, GOLD, arabic));
-        Typeface qf = Renderer.quranFont(this);
-        TextView at = label(TextUtils.join(" ", poem.ayat), 22, TXT, qf == null ? arabic : qf);
-        at.setGravity(Gravity.RIGHT);
-        at.setLineSpacing(0, 1.5f);
-        ay.addView(at);
-        col.addView(ay);
+    private void runHadithPick(String id, int n) {
+        List<String> langs = new ArrayList<>();
+        for (String l : Prefs.s(this, Prefs.H_TR, "").split(",")) if (!l.isEmpty()) langs.add(l);
+        showBusy(n > 0 ? "Loading hadith " + n + "…" : "Finding a hadith that fits a Short and is fully diacritized…");
+        ex.submit(() -> {
+            try {
+                Poem p = Hadith.pick(this, id, n, langs);
+                ui.post(() -> { poem = p; showHadithReview(); });
+            } catch (Exception e) {
+                ui.post(() -> { showCompose(); error(e); });
+            }
+        });
+    }
 
-        LinearLayout ex1 = card();
-        ex1.addView(label("Spoken explanation — based only on " + Tafsir.sourceName(poem.tafsirSource) + ". Read it and edit if needed.", 13, MUTE));
-        EditText expl = field("الشرح", true, 5);
-        expl.setText(poem.meaning);
-        ex1.addView(expl);
-        gap(ex1, 8);
-        TextView showSrc = label("Show the original tafsir ▾", 13, GOLD);
-        TextView srcText = label(poem.sourceText, 16, MUTE, arabic);
-        srcText.setGravity(Gravity.RIGHT);
-        srcText.setVisibility(View.GONE);
-        srcText.setTextIsSelectable(true);
-        showSrc.setOnClickListener(v -> srcText.setVisibility(srcText.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
-        ex1.addView(showSrc);
-        ex1.addView(srcText);
-        col.addView(ex1);
+    private volatile boolean hadithWorking = false;
+
+    private void showHadithReview() {
+        screen = "hadith-review";
+        LinearLayout col = page("Review the hadith", false);
+        String[] b = Hadith.book(poem.hBook);
+        LinearLayout hc = card();
+        hc.addView(label(b[1] + "  ·  " + b[2] + "  ·  #" + poem.hNo, 14, GOLD, arabic));
+        Typeface af = Renderer.loadFont(this, "Amiri-Regular.ttf");
+        TextView ht = label(poem.hText, 23, TXT, af == null ? arabic : af);
+        ht.setGravity(Gravity.RIGHT);
+        ht.setTextDirection(View.TEXT_DIRECTION_RTL);
+        ht.setLineSpacing(0, 1.45f);
+        ht.setTextIsSelectable(true);
+        hc.addView(ht);
+        if (!poem.hSrc.isEmpty()) hc.addView(label(poem.hSrc, 15, MUTE, arabic));
+        gap(hc, 6);
+        hc.addView(label("The text is exactly as in the collection — it can't be edited here, so nothing is ever changed by mistake.", 12, MUTE));
+        col.addView(hc);
+
+        if (!poem.hTr.isEmpty()) {
+            LinearLayout tc = card();
+            for (int i = 0; i < poem.hTr.size(); i++) {
+                tc.addView(label(Hadith.langName(poem.translations.get(i)), 13, GOLD));
+                TextView tv = label(poem.hTr.get(i), 15, TXT);
+                tv.setTextIsSelectable(true);
+                tc.addView(tv);
+                gap(tc, 6);
+            }
+            col.addView(tc);
+        } else if (!Prefs.s(this, Prefs.H_TR, "").isEmpty()) {
+            col.addView(status(AMBER, "The translation you chose doesn't exist for this collection, so none is shown."));
+        }
+
+        LinearLayout pc = card();
+        pc.addView(label("Pronunciation", 15, GOLD));
+        TextView st = label(Hadith.checkOn(this)
+                ? "Listen before you make the video: every part is recorded, then checked by ear against the tashkeel."
+                : "Pronunciation check is off (or no Gemini key) — listen carefully yourself.", 13, MUTE);
+        pc.addView(st);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        pc.addView(results);
+        gap(pc, 8);
+        pc.addView(btn("▶  Listen & check the pronunciation", false, v -> hadithListen(st, results, false, false)));
+        col.addView(pc);
 
         LinearLayout cap = card();
         cap.addView(label("YouTube title", 13, MUTE));
@@ -667,20 +686,12 @@ public class MainActivity extends Activity {
         cap.addView(desc);
         gap(cap, 8);
         cap.addView(label("Hashtags", 13, MUTE));
-        EditText tags = field("تفسير", true, 1);
+        EditText tags = field("حديث", true, 1);
         tags.setText(TextUtils.join(" ", poem.tags));
         cap.addView(tags);
         col.addView(cap);
 
-        LinearLayout safe = card();
-        safe.addView(status(poem.withRecitation ? AMBER : GREEN, poem.withRecitation
-                ? "Starts with Al-Minshawi's recitation — expect a Content ID claim (fine on a channel that doesn't earn)."
-                : "No recitation: the voice only explains, so there's nothing for Content ID to claim."));
-        safe.addView(status(GREEN, "The explanation comes from " + Tafsir.sourceName(poem.tafsirSource) + " and is credited in the description."));
-        col.addView(safe);
-
-        col.addView(btn("Make the video", true, v -> {
-            poem.meaning = expl.getText().toString().trim();
+        Runnable save = () -> {
             poem.title = title.getText().toString().trim();
             poem.description = desc.getText().toString().trim();
             List<String> t = new ArrayList<>();
@@ -689,10 +700,84 @@ public class MainActivity extends Activity {
                 if (!x.isEmpty() && t.size() < 5) t.add(x);
             }
             poem.tags = t;
-            if (poem.wordCount(poem.meaning) < 15) { toast("The explanation is too short."); return; }
+        };
+        col.addView(btn("Make the video", true, v -> {
+            if (hadithWorking) { toast("Wait — still recording."); return; }
+            save.run();
             if (poem.title.isEmpty()) { toast("Add a title."); return; }
             startGenerate();
         }));
+        gap(col, 8);
+        col.addView(btn("Another hadith", false, v -> {
+            if (hadithWorking) return;
+            Hadith.markUsed(this, poem);   // skip this one next time
+            runHadithPick(poem.hBook, 0);
+        }));
+    }
+
+    /** Records (or reuses) every part, checks it, plays the whole hadith and lists any doubtful word. */
+    private void hadithListen(TextView st, LinearLayout results, boolean redoDoubts, boolean redoAll) {
+        if (hadithWorking) return;
+        hadithWorking = true;
+        final Poem p = poem;
+        results.removeAllViews();
+        ex.submit(() -> {
+            try {
+                List<String> parts = Hadith.parts(this, p.hText, p.translations.isEmpty() ? Renderer.Q_MAX_LINES : 3);
+                List<Tts.Pcm> pcms = new ArrayList<>();
+                List<List<String>> issues = new ArrayList<>();
+                for (int k = 0; k < parts.size(); k++) {
+                    final int kk = k;
+                    boolean again = redoAll;
+                    if (redoDoubts && !again) {
+                        Hadith.Take prev = Hadith.record(this, parts.get(k), false, null);
+                        again = prev.issues != null && !prev.issues.isEmpty();
+                        if (!again) { pcms.add(prev.pcm); issues.add(prev.issues); continue; }
+                    }
+                    Hadith.Take t = Hadith.record(this, parts.get(k), again,
+                            s -> ui.post(() -> st.setText(s + " — part " + (kk + 1) + " of " + parts.size() + "…")));
+                    pcms.add(t.pcm);
+                    issues.add(t.issues);
+                }
+                Tts.Pcm all = Hadith.join(pcms);
+                ui.post(() -> {
+                    hadithWorking = false;
+                    if (!screen.equals("hadith-review") || poem != p) return;
+                    play(all);
+                    int bad = 0, unchecked = 0;
+                    for (int k = 0; k < parts.size(); k++) {
+                        List<String> is = issues.get(k);
+                        if (is == null) { unchecked++; continue; }
+                        if (is.isEmpty()) continue;
+                        bad++;
+                        TextView pt = label("Part " + (k + 1) + ":  " + parts.get(k), 15, TXT, arabic);
+                        pt.setGravity(Gravity.RIGHT);
+                        results.addView(pt);
+                        for (String x : is) results.addView(status(AMBER, x));
+                    }
+                    double sec = all.s.length / (double) all.rate + 1.6;
+                    String len = "  ·  about " + (int) Math.round(sec) + " s" + (sec > Hadith.MAX_SECONDS ? " — too long for a Short, pick another" : "");
+                    if (bad == 0 && unchecked == 0) {
+                        st.setText("");
+                        results.addView(status(GREEN, "All " + parts.size() + " parts checked: every word matches the tashkeel." + len));
+                    } else if (bad == 0) {
+                        st.setText("");
+                        results.addView(status(AMBER, "Playing. " + unchecked + " part(s) couldn't be checked by ear — listen carefully." + len));
+                    } else {
+                        st.setText("Gemini still heard a doubt after 3 takes in " + bad + " part(s). Listen to those words; "
+                                + "checks can be over-strict, so trust your ear." + len);
+                        gap(results, 6);
+                        results.addView(btn("Re-record only these parts", false, v -> hadithListen(st, results, true, false)));
+                    }
+                    gap(results, 6);
+                    results.addView(btn("▶  Play again", false, v -> play(all)));
+                    gap(results, 6);
+                    results.addView(btn("Record everything again", false, v -> hadithListen(st, results, false, true)));
+                });
+            } catch (Exception e) {
+                ui.post(() -> { hadithWorking = false; st.setText(""); error(e); });
+            }
+        });
     }
 
     private void runCheck(Poem p) {
@@ -898,7 +983,7 @@ public class MainActivity extends Activity {
     /** Where to return after a cancelled or failed video. */
     private void back() {
         if (poem != null && poem.story) showStoryReview();
-        else if (poem != null && poem.tafsir) showTafsirReview();
+        else if (poem != null && poem.hadith) showHadithReview();
         else if (poem != null && poem.isQuran()) showCompose();
         else showReview();
     }
@@ -955,14 +1040,14 @@ public class MainActivity extends Activity {
 
         if (poem != null && poem.checked && !poem.verses.isEmpty()) {
             col.addView(btn(fromHistory ? "Make it again (new look)" : "Another look (same voice, free)", false, v -> startGenerate()));
-            if (!poem.isQuran() || poem.tafsir) {
+            if (!poem.isQuran() || poem.hadith) {
                 gap(col, 8);
                 col.addView(btn("Don't like how it's read? Record the voice again", false, v -> startGenerate(true)));
             }
             gap(col, 8);
-            if (fromHistory && (poem.tafsir || poem.story || !poem.isQuran())) {
-                col.addView(btn(poem.story ? "Edit the story and captions" : poem.tafsir ? "Edit the explanation and captions" : "Edit the poem and captions", false,
-                        v -> { if (poem.story) showStoryReview(); else if (poem.tafsir) showTafsirReview(); else showReview(); }));
+            if (fromHistory && (poem.hadith || poem.story || !poem.isQuran())) {
+                col.addView(btn(poem.story ? "Edit the story and captions" : poem.hadith ? "Listen again and edit the captions" : "Edit the poem and captions", false,
+                        v -> { if (poem.story) showStoryReview(); else if (poem.hadith) showHadithReview(); else showReview(); }));
                 gap(col, 8);
             }
         }
@@ -974,7 +1059,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.DRAFT_POET, "");
             showCompose();
         }));
-        if (!fromHistory && (poem == null || !poem.isQuran() || poem.tafsir)) {
+        if (!fromHistory && (poem == null || !poem.isQuran()) && (poem == null || !poem.hadith)) {
             gap(col, 14);
             LinearLayout tips = card();
             tips.addView(label("Before you upload", 15, GOLD));
@@ -994,6 +1079,7 @@ public class MainActivity extends Activity {
         JSONObject pj = e.optJSONObject("poem");
         if (pj == null) return "poetry";
         if (pj.optBoolean("sty", false)) return "stories";
+        if (pj.optBoolean("hd", false)) return "hadith";
         if (pj.optBoolean("tf", false)) return "tafsir";
         return pj.optInt("qs", 0) > 0 ? "quran" : "poetry";
     }
@@ -1010,7 +1096,7 @@ public class MainActivity extends Activity {
             JSONObject e = h.optJSONObject(i);
             if (e != null && entryKind(e).equals(kind)) shown++;
         }
-        if (shown == 0) col.addView(label(kind.equals("quran") ? "No Quran videos yet." : kind.equals("tafsir") ? "No tafsir videos yet." : kind.equals("stories") ? "No story videos yet."
+        if (shown == 0) col.addView(label(kind.equals("quran") ? "No Quran videos yet." : kind.equals("hadith") ? "No hadith videos yet." : kind.equals("stories") ? "No story videos yet."
                 : "No poetry videos yet. Every Short you make is kept here with its title and description.", 15, MUTE));
         else col.addView(label(shown + (shown == 1 ? " video" : " videos"), 13, MUTE));
         gap(col, 6);
@@ -1195,7 +1281,7 @@ public class MainActivity extends Activity {
         EditText qHandle = plain("Quran channel handle (shown on Quran videos)", Prefs.s(this, Prefs.Q_HANDLE));
         ch.addView(qHandle);
         gap(ch, 8);
-        EditText tHandle = plain("Tafsir channel handle (shown on tafsir videos)", Prefs.s(this, Prefs.T_HANDLE));
+        EditText tHandle = plain("Hadith channel handle (shown on hadith videos)", Prefs.s(this, Prefs.H_HANDLE));
         ch.addView(tHandle);
         gap(ch, 8);
         EditText sHandle = plain("Stories channel handle (shown on story videos)", Prefs.s(this, Prefs.S_HANDLE));
@@ -1230,7 +1316,7 @@ public class MainActivity extends Activity {
             Prefs.put(this, Prefs.AZ_VOICE, (String) aVoice.getSelectedItem());
             Prefs.put(this, Prefs.HANDLE, handle.getText().toString());
             Prefs.put(this, Prefs.Q_HANDLE, qHandle.getText().toString());
-            Prefs.put(this, Prefs.T_HANDLE, tHandle.getText().toString());
+            Prefs.put(this, Prefs.H_HANDLE, tHandle.getText().toString());
             Prefs.put(this, Prefs.S_HANDLE, sHandle.getText().toString());
             Prefs.put(this, Prefs.PEXELS_KEY, pexels.getText().toString());
             Prefs.put(this, Prefs.AMBIENCE, aWind.isChecked() ? "wind" : aNone.isChecked() ? "none" : "drone");

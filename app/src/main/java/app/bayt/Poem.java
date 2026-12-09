@@ -30,13 +30,14 @@ final class Poem {
 
     boolean isQuran() { return quranSurah > 0; }
 
-    // Tafsir videos: ayat shown on screen, an explanation narrated by the AI voice
-    boolean tafsir = false;
-    boolean withRecitation = false;     // optionally start with Al-Minshawi (gets Content ID claims)
-    String tafsirSource = "ar.muyassar";
-    String sourceText = "";             // the classical tafsir the explanation is based on
-    List<String> ayat = new ArrayList<>();   // Uthmani text of each ayah, with its number
-    List<String> spoken = new ArrayList<>(); // explanation parts, while rendering
+    // Hadith videos: exact diacritized text from the collection (never AI), read by the AI voice
+    boolean hadith = false;
+    String hBook = "", hText = "", hSrc = "";
+    int hNo = 0;
+    List<String> hTr = new ArrayList<>();      // translation texts, same order as translations (language codes)
+    String hIssues = "";                       // pronunciation doubts left after the best take
+    String sourceText = "";                    // stories: the article text
+    List<String> spoken = new ArrayList<>(); // spoken parts, while rendering
 
     // Strange-but-true stories
     boolean story = false;
@@ -107,7 +108,7 @@ final class Poem {
 
     String id() {
         if (story) return "s" + Util.sha1(sourceTitle).substring(0, 12);
-        if (tafsir) return "t" + quranSurah + "_" + quranFrom + "_" + quranTo;
+        if (hadith) return "h" + hBook + "_" + hNo;
         if (isQuran()) return "q" + quranSurah + "_" + quranFrom + "_" + quranTo;
         return Util.sha1(textKey()).substring(0, 16);
     }
@@ -143,8 +144,8 @@ final class Poem {
                     .put("qtr", new org.json.JSONArray(translations)).put("qfull", fullSurah);
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
                         .put("srcText", sourceText).put("imgQ", new org.json.JSONArray(imageQueries));
-            if (tafsir) j.put("tf", true).put("rec", withRecitation).put("src", tafsirSource)
-                         .put("srcText", sourceText).put("ayat", new org.json.JSONArray(ayat));
+            if (hadith) j.put("hd", true).put("hb", hBook).put("hn", hNo).put("ht", hText).put("hs", hSrc)
+                         .put("qtr", new org.json.JSONArray(translations)).put("htr", new org.json.JSONArray(hTr));
             return j;
         } catch (Exception e) {
             return new org.json.JSONObject();
@@ -179,18 +180,20 @@ final class Poem {
         p.pieces = j.optString("qp", "");
         org.json.JSONArray qtr = j.optJSONArray("qtr");
         if (qtr != null) for (int i = 0; i < qtr.length(); i++) p.translations.add(qtr.optString(i));
-        p.tafsir = j.optBoolean("tf", false);
+        p.hadith = j.optBoolean("hd", false);
+        p.hBook = j.optString("hb", "");
+        p.hNo = j.optInt("hn", 0);
+        p.hText = j.optString("ht", "");
+        p.hSrc = j.optString("hs", "");
+        org.json.JSONArray htr = j.optJSONArray("htr");
+        if (htr != null) for (int i = 0; i < htr.length(); i++) p.hTr.add(htr.optString(i));
         p.story = j.optBoolean("sty", false);
         p.lang = j.optString("lang", "en");
         p.sourceTitle = j.optString("srcTitle", "");
         p.sourceUrl = j.optString("srcUrl", "");
         org.json.JSONArray iq = j.optJSONArray("imgQ");
         if (iq != null) for (int i = 0; i < iq.length(); i++) p.imageQueries.add(iq.optString(i));
-        p.withRecitation = j.optBoolean("rec", false);
-        p.tafsirSource = j.optString("src", "ar.muyassar");
         p.sourceText = j.optString("srcText", "");
-        org.json.JSONArray ay = j.optJSONArray("ayat");
-        if (ay != null) for (int i = 0; i < ay.length(); i++) p.ayat.add(ay.optString(i));
         p.checked = true;
         return p;
     }
