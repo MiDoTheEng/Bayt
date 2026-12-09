@@ -545,38 +545,54 @@ final class Generator {
         }
         poem.spoken = Story.parts(poem.meaning);
         if (poem.spoken.isEmpty()) throw new Exception("Write the story first.");
-        Timeline tl = new Timeline();
-        List<float[]> placed = new ArrayList<>();
-        List<Double> starts = new ArrayList<>();
+        // The whole story is read in ONE recording (natural flow, no breaks between sentences);
+        // the subtitles then follow the voice, each one switching at the pause nearest to where its words start.
+        status("Narrating the story…", 0.06f);
         float speed = Math.min(Prefs.speed(c), 1.15f);
-        double t = 0.1;
-        for (int k = 0; k < poem.spoken.size(); k++) {
-            checkCancel();
-            status("Narrating " + (k + 1) + " of " + poem.spoken.size() + "…", 0.05f + 0.29f * k / poem.spoken.size());
-            float[] x = AudioTools.stretch(clip(Tts.story(c, poem.spoken.get(k), poem.lang)), speed);
+        float[] voice = AudioTools.stretch(clip(Tts.story(c, poem.meaning.trim(), poem.lang)), speed);
+        checkCancel();
+        int parts = poem.spoken.size();
+        double[] w = new double[parts];
+        double sum = 0;
+        for (int k = 0; k < parts; k++) {
+            String p = poem.spoken.get(k).trim();
+            w[k] = p.replaceAll("[\\s\\p{Punct}،؛؟«»\\u064B-\\u0652]", "").length() + 1;
+            if (p.matches(".*[.!?؟؛:]$")) w[k] += 9;          // a full stop is a breath in the reading
+            else if (p.matches(".*[,،]$")) w[k] += 4;
+            sum += w[k];
+        }
+        int[] cut = new int[parts + 1];
+        cut[0] = 0;
+        cut[parts] = voice.length;
+        double acc = 0;
+        int win = (int) (0.6 * AudioTools.SR);
+        for (int k = 1; k < parts; k++) {
+            acc += w[k - 1];
+            int target = (int) (voice.length * acc / sum);
+            int lo = Math.max(cut[k - 1] + AudioTools.SR / 3, target - win);
+            int hi = Math.min(voice.length - AudioTools.SR / 3, target + win);
+            cut[k] = hi > lo ? AudioTools.nearestPause(voice, lo, hi, target) : Math.max(cut[k - 1] + 1, target);
+        }
+        double t0 = 0.1;
+        Timeline tl = new Timeline();
+        for (int k = 0; k < parts; k++) {
             Timeline.Seg sg = new Timeline.Seg();
             sg.type = Timeline.STORY;
             sg.index = k;
-            sg.start = t;
-            sg.end = t + (double) x.length / AudioTools.SR;
+            sg.start = t0 + (double) cut[k] / AudioTools.SR;
+            sg.end = t0 + (double) cut[k + 1] / AudioTools.SR;
             sg.split = sg.end;
             tl.segs.add(sg);
-            placed.add(x);
-            starts.add(t);
-            t = sg.end + 0.18;
         }
-        double total = t + 1.0;
+        double total = t0 + (double) voice.length / AudioTools.SR + 1.0;
         if (total > MAX_SECONDS) throw new Exception("The story is too long for a Short — shorten the script.");
         tl.finish(total);
-        // subtitles change quickly: show each one exactly while it is spoken
-        for (Timeline.Seg sg : tl.segs) { sg.showStart = sg.start - 0.05; sg.showEnd = sg.end + 0.05; }
+        // subtitles follow each other with no gap: each shows until the next one starts
+        for (Timeline.Seg sg : tl.segs) { sg.showStart = sg.start - 0.03; sg.showEnd = sg.end; }
         int n = (int) (total * AudioTools.SR);
         float[] mix = new float[n];
-        for (int i = 0; i < placed.size(); i++) {
-            float[] x = placed.get(i);
-            int off = (int) (starts.get(i) * AudioTools.SR);
-            for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
-        }
+        int off = (int) (t0 * AudioTools.SR);
+        for (int k = 0; k < voice.length && off + k < n; k++) mix[off + k] = voice[k];
         storyPhotos = photos;
         Result r = produce(rc, tl, mix, Prefs.s(c, Prefs.AMBIENCE), Prefs.s(c, Prefs.S_HANDLE));
         Story.markUsed(c, poem.sourceTitle);
