@@ -40,6 +40,9 @@ final class VideoEncoder {
     private FloatBuffer verts;
 
     /** Tries 1080x1920 first, then 720x1280 if the hardware can't do full HD portrait. */
+    /** Long videos (a whole surah) use a lower bitrate so the file stays a sensible size. */
+    static volatile boolean longVideo = false;
+
     static VideoEncoder open(File out, AudioTools.Aac audio) throws Exception {
         Exception last = null;
         int[][] sizes = {{1080, 1920}, {720, 1280}};
@@ -55,7 +58,7 @@ final class VideoEncoder {
         this.audio = audio;
         MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        f.setInteger(MediaFormat.KEY_BIT_RATE, w >= 1080 ? 10_000_000 : 6_000_000);
+        f.setInteger(MediaFormat.KEY_BIT_RATE, longVideo ? 3_500_000 : (w >= 1080 ? 10_000_000 : 6_000_000));
         f.setInteger(MediaFormat.KEY_FRAME_RATE, Generator.FPS);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         MediaCodec e = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);

@@ -147,7 +147,79 @@ final class Quran {
     /** Al-Minshawi's recitation of one ayah, decoded to PCM. */
     static Tts.Pcm audio(Context c, int s, int a) throws Exception { return audio(c, RECITERS[0][0], s, a); }
 
+    // ---------------- Quran.com (Quran Foundation) audio — used first when the reciter is available there
+    // {EveryAyah folder, name keyword on Quran.com, style}
+    private static final String[][] QC = {
+        {"Minshawy_Murattal_128kbps", "minshawi", "murattal"}, {"Abdul_Basit_Murattal_192kbps", "abdul", "murattal"},
+        {"Husary_128kbps", "husary", "murattal"}, {"Alafasy_128kbps", "alafasy", ""}, {"Abdurrahmaan_As-Sudais_192kbps", "sudais", ""},
+        {"Saood_ash-Shuraym_128kbps", "shuraym", ""}, {"Abu_Bakr_Ash-Shaatree_128kbps", "shatri", ""},
+        {"Hani_Rifai_192kbps", "rifai", ""}, {"Mohammad_al_Tablaway_128kbps", "tablaw", ""}};
+
+    /** Quran.com recitation id for this reciter, or -1 if Quran.com doesn't have him (cached). */
+    static int qcId(Context c, String folder) {
+        String saved = Prefs.s(c, "qcid_" + folder, "");
+        if (!saved.isEmpty()) try { return Integer.parseInt(saved); } catch (Exception ignored) { }
+        String kw = null, style = null;
+        for (String[] q : QC) if (q[0].equals(folder)) { kw = q[1]; style = q[2]; }
+        if (kw == null) { Prefs.put(c, "qcid_" + folder, "-1"); return -1; }
+        try {
+            JSONObject j = new JSONObject(new String(Net.get("https://api.quran.com/api/v4/resources/recitations", new HashMap<>()), StandardCharsets.UTF_8));
+            org.json.JSONArray list = j.getJSONArray("recitations");
+            for (int i = 0; i < list.length(); i++) {
+                JSONObject r = list.getJSONObject(i);
+                String name = r.optString("reciter_name", "").toLowerCase(), st = r.optString("style", "").toLowerCase();
+                if (!name.contains(kw) || name.contains("muallim") || st.contains("muallim")) continue;
+                if (!style.isEmpty() && !st.contains(style)) continue;
+                if (style.isEmpty() && st.contains("mujawwad")) continue;
+                int id = r.getInt("id");
+                Prefs.put(c, "qcid_" + folder, String.valueOf(id));
+                return id;
+            }
+            Prefs.put(c, "qcid_" + folder, "-1");
+        } catch (Exception ignored) { }   // not cached: we try again next time
+        return -1;
+    }
+
+    /** The ayah's recording from Quran.com (downloaded once). */
+    private static File qcFile(Context c, int id, int s, int a) throws Exception {
+        File dir = new File(c.getFilesDir(), "quran/qc" + id);
+        dir.mkdirs();
+        String name = String.format(java.util.Locale.US, "%03d%03d.mp3", s, a);
+        File f = new File(dir, name);
+        if (f.exists() && f.length() > 1000) return f;
+        File idx = new File(dir, "ch" + s + ".json");
+        String json;
+        if (idx.exists() && idx.length() > 10) json = new String(Files.readAllBytes(idx.toPath()), StandardCharsets.UTF_8);
+        else {
+            json = new String(Net.get("https://api.quran.com/api/v4/recitations/" + id + "/by_chapter/" + s + "?per_page=300", new HashMap<>()),
+                    StandardCharsets.UTF_8);
+            try (FileOutputStream o = new FileOutputStream(idx)) { o.write(json.getBytes(StandardCharsets.UTF_8)); }
+        }
+        org.json.JSONArray files = new JSONObject(json).getJSONArray("audio_files");
+        String url = null;
+        for (int i = 0; i < files.length(); i++)
+            if (files.getJSONObject(i).optString("verse_key").equals(s + ":" + a)) { url = files.getJSONObject(i).optString("url"); break; }
+        if (url == null || url.isEmpty()) throw new Exception("no url");
+        if (url.startsWith("//")) url = "https:" + url;
+        else if (!url.startsWith("http")) url = "https://verses.quran.com/" + url;
+        byte[] mp3 = Net.get(url, new HashMap<>());
+        File tmp = new File(dir, name + ".part");
+        try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(mp3); }
+        if (!tmp.renameTo(f)) throw new Exception("Could not save the recitation.");
+        return f;
+    }
+
+    /** Credit line for the description (Quran.com's terms ask to credit Quran Foundation and the reciter). */
+    static String credit(Context c, String folder) {
+        String r = RECITERS[reciterIndex(folder)][1];
+        return qcId(c, folder) > 0 ? "التلاوة: " + r + " — عبر Quran.com (Quran Foundation)" : "التلاوة: " + r;
+    }
+
     static Tts.Pcm audio(Context c, String folder, int s, int a) throws Exception {
+        int id = qcId(c, folder);
+        if (id > 0) {
+            try { return decode(qcFile(c, id, s, a)); } catch (Exception ignored) { }   // fall back to EveryAyah
+        }
         File dir = new File(c.getFilesDir(), folder.startsWith("Minshawy") ? "quran/minshawi" : "quran/" + folder);
         dir.mkdirs();
         String name = String.format(java.util.Locale.US, "%03d%03d.mp3", s, a);
@@ -261,6 +333,7 @@ final class Quran {
         else range = "من الآية " + digits(a0) + " إلى " + surahTitle(s1) + " " + digits(a1);
         if (partialEnd) range += " (جزء)";
         p.title = surahTitle(s0) + " | " + range + " | " + r[2];
+        if (p.fullSurah) { range = "كاملة"; p.title = surahTitle(s0) + " كاملة | " + r[2]; }
         p.description = "تلاوة خاشعة لفضيلة " + r[1] + " (مرتّل)\n" + surahTitle(s0) + "، " + range;
         p.tags.clear();
         p.tags.add("قرآن_كريم");

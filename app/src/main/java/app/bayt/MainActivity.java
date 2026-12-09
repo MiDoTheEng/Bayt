@@ -288,6 +288,10 @@ public class MainActivity extends Activity {
         gap(cv, 6);
         TextView where = label("", 13, GOLD, arabic);
         cv.addView(where);
+        CheckBox fullCb = new CheckBox(this);
+        fullCb.setText("Whole surah — a long video (not a Short), scenery changes as it goes");
+        fullCb.setTextColor(TXT);
+        cv.addView(fullCb);
         cv.addView(label("Whole ayat are added until 59 seconds. If the next ayah is too long, the video stops at a pause inside it "
                 + "(a waqf sign when possible) and the next video starts from that word.", 12, MUTE));
         col.addView(cv);
@@ -364,6 +368,14 @@ public class MainActivity extends Activity {
             if (a < 1 || a > max) { toast(Quran.surahTitle(s) + " has " + max + " ayat."); return; }
             String folder = Quran.RECITERS[reciter.getSelectedItemPosition()][0];
             Prefs.put(this, Prefs.Q_RECITER, folder);
+            if (fullCb.isChecked()) {
+                poem = Quran.spec(s, 1, max);
+                poem.reciter = folder;
+                poem.fullSurah = true;
+                for (String e : Prefs.s(this, Prefs.Q_TR, "").split(",")) if (!e.isEmpty()) poem.translations.add(e);
+                startGenerate();
+                return;
+            }
             poem = Quran.spec(s, a, a);
             poem.reciter = folder;
             for (String e : Prefs.s(this, Prefs.Q_TR, "").split(",")) if (!e.isEmpty()) poem.translations.add(e);

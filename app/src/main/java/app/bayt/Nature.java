@@ -40,12 +40,12 @@ final class Nature {
 
     // Wikimedia Commons "Featured pictures" — the community's finest photos; free, no key needed
     static final String[] CATEGORIES = {
-        "Featured pictures of mountains", "Featured pictures of landscapes", "Featured pictures of coasts",
-        "Featured pictures of volcanoes", "Featured pictures of islands", "Featured pictures of the Alps in Switzerland",
+        // pure nature only (categories like "landscapes" or "islands" often show villages and churches)
+        "Featured pictures of mountains", "Featured pictures of coasts", "Featured pictures of volcanoes",
         "Featured pictures of waterfalls", "Featured pictures of deserts", "Featured pictures of lakes",
         "Featured pictures of forests", "Featured pictures of sunsets", "Featured pictures of clouds"};
     static final String UA = "Bayt/1.4 (https://github.com/MiDoTheEng/bayt; Android video app)";
-    private static final String NO_LIFE = ".*\\b(man|woman|men|women|person|people|girl|boy|child|children|bird|birds|animal|dog|cat|horse|horses|cow|cows|sheep|goat|deer|couple|hiker|hikers|portrait|statue|church|cathedral|temple|mosque|city|street|market|crowd|festival)\\b.*";
+    private static final String NO_LIFE = ".*\\b(man|woman|men|women|person|people|girl|boy|child|children|bird|birds|animal|dog|cat|horse|horses|cow|cows|sheep|goat|deer|couple|hiker|hikers|portrait|statue|church|churches|cathedral|chapel|abbey|monastery|basilica|kirche|kirk|iglesia|eglise|église|chiesa|igreja|kerk|kosciol|kościół|minster|steeple|belfry|cross|crucifix|temple|shrine|pagoda|buddha|stupa|monk|mosque|tower|towers|castle|palace|village|town|city|street|market|crowd|festival|house|houses|cemetery|grave)\\b.*";
 
     static Photo fetch(Context c, Random r) throws Exception {
         String key = Prefs.s(c, Prefs.PEXELS_KEY);

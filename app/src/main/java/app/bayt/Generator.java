@@ -142,12 +142,14 @@ final class Generator {
     private Result produce(Recipe rc, Timeline tl, float[] mix, String amb, String handle) throws Exception {
         double total = tl.total;
         int n = mix.length;
-        float[] bg = AudioTools.ambience(amb, n, rc.seed);
-        float level = amb.equals("wind") ? 0.05f : 0.045f;
-        int fadeIn = AudioTools.SR, fadeOut = (int) (AudioTools.SR * 1.3);
-        for (int i = 0; i < n; i++) {
-            float env = Math.min(1f, (float) i / fadeIn) * Math.min(1f, (float) (n - i) / fadeOut);
-            mix[i] += bg[i] * level * env;
+        if (!amb.equals("none")) {   // (no allocation at all when there is no background sound)
+            float[] bg = AudioTools.ambience(amb, n, rc.seed);
+            float level = amb.equals("wind") ? 0.05f : 0.045f;
+            int fadeIn = AudioTools.SR, fadeOut = (int) (AudioTools.SR * 1.3);
+            for (int i = 0; i < n; i++) {
+                float env = Math.min(1f, (float) i / fadeIn) * Math.min(1f, (float) (n - i) / fadeOut);
+                mix[i] += bg[i] * level * env;
+            }
         }
         float peak = 0;
         for (float v : mix) peak = Math.max(peak, Math.abs(v));
@@ -204,6 +206,7 @@ final class Generator {
 
     /** Quran: Al-Minshawi's own recitation, never sped up, no background sound. */
     static final double QURAN_MAX = 59.0;
+    static final double FULL_MAX = 15 * 60;   // whole-surah videos: memory and file size stay safe up to 15 minutes
     private static final double GAP = 0.45, LEAD = 0.15, TAIL = 1.2;
 
     /** One stretch of recitation: an ayah (or part of it, from word w0 to w1) or the basmala. */
@@ -230,8 +233,13 @@ final class Generator {
         poem.verses.clear();
         String folder = poem.reciter.isEmpty() ? Quran.RECITERS[0][0] : poem.reciter;
         List<Piece> pieces = new ArrayList<>();
-        boolean fresh = poem.pieces.isEmpty();
-        if (fresh) {
+        boolean fresh = poem.pieces.isEmpty() && !poem.fullSurah;
+        if (poem.fullSurah) {   // the whole surah, every ayah, no time limit (up to FULL_MAX)
+            int s = poem.quranSurah;
+            if (Quran.needsBasmala(s, 1)) { Piece b = new Piece(); b.s = s; b.a = 1; b.w1 = -1; b.t1 = -1; b.basmala = true; pieces.add(b); }
+            for (int a = 1; a <= Quran.COUNTS[s - 1]; a++) { Piece p = new Piece(); p.s = s; p.a = a; p.w1 = -1; p.t1 = -1; pieces.add(p); }
+            Quran.describe(poem, s, 1, s, Quran.COUNTS[s - 1], false);
+        } else if (fresh) {
             pieces = plan(folder);
             JSONArray arr = new JSONArray();
             for (Piece p : pieces) arr.put(p.json());
@@ -245,7 +253,33 @@ final class Generator {
         List<float[]> placed = new ArrayList<>();
         List<Double> starts = new ArrayList<>();
         double t = addPieces(folder, pieces, tl, placed, starts, LEAD, 0.12f, 0.32f);
-        Result r = finishQuran(rc, tl, placed, starts, Math.min(QURAN_MAX, t - GAP + TAIL), Prefs.s(c, Prefs.Q_HANDLE));
+        poem.description = poem.description.replaceAll("\\nالتلاوة:.*", "") + "\n" + Quran.credit(c, folder);
+        double total = poem.fullSurah ? t - GAP + TAIL : Math.min(QURAN_MAX, t - GAP + TAIL);
+        if (poem.fullSurah) {
+            if (total > FULL_MAX)
+                throw new Exception("This surah is " + Math.round(total / 60) + " minutes with this reciter. Whole-surah videos can be up to "
+                        + (int) (FULL_MAX / 60) + " minutes for now — choose a shorter surah.");
+            // a new nature scene every ~40 seconds
+            if (naturePhoto != null || Prefs.s(c, Prefs.Q_BG, "nature").equals("nature")) {
+                int want = (int) Math.max(2, Math.min(16, Math.round(total / 40)));
+                List<Nature.Photo> g = new ArrayList<>();
+                if (naturePhoto != null) g.add(naturePhoto);
+                Random rr = new Random(rc.seed + 7);
+                for (int i = g.size(); i < want; i++) {
+                    checkCancel();
+                    status("Finding nature scene " + (i + 1) + " of " + want + "…", 0.33f);
+                    try { g.add(Nature.fetch(c, rr)); } catch (Exception e) { break; }
+                }
+                if (g.size() > 1) storyPhotos = g;
+            }
+        }
+        VideoEncoder.longVideo = poem.fullSurah;
+        Result r;
+        try {
+            r = finishQuran(rc, tl, placed, starts, total, Prefs.s(c, Prefs.Q_HANDLE));
+        } finally {
+            VideoEncoder.longVideo = false;
+        }
         if (fresh && nextPos != null) Quran.savePosition(c, folder, nextPos[0], nextPos[1], nextPos[2], nextPos[3]);
         return r;
     }
@@ -565,7 +599,7 @@ final class Generator {
 
     private Result finishQuran(Recipe rc, Timeline tl, List<float[]> placed, List<Double> starts, double totalSec, String handle)
             throws Exception {
-        if (totalSec > MAX_SECONDS)
+        if (totalSec > MAX_SECONDS && !poem.fullSurah)
             throw new Exception("This would be " + (int) totalSec + " seconds — too long for a Short (max about 3 minutes). Choose fewer ayat.");
         tl.finish(totalSec);
         checkCancel();
@@ -576,6 +610,7 @@ final class Generator {
             float[] x = placed.get(i);
             int off = (int) (starts.get(i) * AudioTools.SR);
             for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
+            placed.set(i, null);   // free memory as we go (long surahs)
         }
         return produce(rc, tl, mix, "none", handle);
     }
