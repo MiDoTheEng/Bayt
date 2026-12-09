@@ -400,8 +400,8 @@ public class MainActivity extends Activity {
         LinearLayout col = page("Bayt  ·  بيت", true);
         col.addView(modeSwitch("stories"));
         gap(col, 12);
-        col.addView(label("Strange events that really happened. Every day there's a new story, taken from Wikipedia's list of "
-                + "unusual articles. The narration is written only from the article — nothing invented — and you review it first.", 14, MUTE));
+        col.addView(label("Strange events that really happened. Every day there's a new story, taken from Wikipedia (English: its list of "
+                + "unusual articles; Arabic: Arab events from Arabic Wikipedia). The narration is written only from the article — nothing invented — and you review it first.", 14, MUTE));
         gap(col, 14);
 
         LinearLayout lc = card();
@@ -409,7 +409,7 @@ public class MainActivity extends Activity {
         RadioGroup lg = new RadioGroup(this);
         lg.setOrientation(RadioGroup.HORIZONTAL);
         RadioButton en = radio("English");
-        RadioButton ar = radio("العربية");
+        RadioButton ar = radio("العربية — قصص عربية من التاريخ والعالم العربي");
         lg.addView(en);
         lg.addView(ar);
         (Prefs.s(this, Prefs.S_LANG, "en").equals("ar") ? ar : en).setChecked(true);

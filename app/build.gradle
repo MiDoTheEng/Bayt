@@ -10,8 +10,8 @@ android {
         applicationId "app.bayt.poetry"
         minSdk 29
         targetSdk 35
-        versionCode 35
-        versionName "2.4"
+        versionCode 36
+        versionName "2.5"
     }
 
     signingConfigs {

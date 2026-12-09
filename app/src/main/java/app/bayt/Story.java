@@ -25,7 +25,7 @@ import java.util.Random;
  */
 final class Story {
     static final String UA = "Bayt/1.6 (https://github.com/MiDoTheEng/bayt; Android video app)";
-    static final String API = "https://en.wikipedia.org/w/api.php?format=json&formatversion=2&";
+    static final String EN = "en.wikipedia.org", AR = "ar.wikipedia.org";
 
     private Story() {}
 
@@ -35,8 +35,56 @@ final class Story {
         return h;
     }
 
-    private static JSONObject api(String q) throws Exception {
-        return new JSONObject(new String(Net.get(API + q, ua()), StandardCharsets.UTF_8));
+    private static JSONObject api(String q) throws Exception { return api(EN, q); }
+
+    private static JSONObject api(String host, String q) throws Exception {
+        return new JSONObject(new String(Net.get("https://" + host + "/w/api.php?format=json&formatversion=2&" + q, ua()),
+                StandardCharsets.UTF_8));
+    }
+
+    static String host(Poem p) { return p.sourceUrl.contains(AR) ? AR : EN; }
+
+    /**
+     * Arabic stories are ARAB stories: strange-but-true events of Arab and Islamic history and the Arab world, found on
+     * Arabic Wikipedia and told from the Arabic article — never a foreign story translated.
+     */
+    static final String[] AR_SEARCHES = {
+        "حادثة غريبة", "واقعة غريبة", "حادثة عجيبة", "لغز تاريخي", "لغز لم يحل", "اختفاء غامض", "ظاهرة غريبة",
+        "أغرب حادثة", "طرائف التاريخ", "نوادر تاريخية", "حادثة تاريخية مصر", "حادثة القاهرة", "حادثة الإسكندرية",
+        "حادثة بغداد", "حادثة دمشق", "حادثة حلب", "حادثة القدس", "حادثة مكة", "حادثة المدينة المنورة", "حادثة بيروت",
+        "حادثة تونس", "حادثة الجزائر", "حادثة المغرب", "حادثة اليمن", "حادثة الكويت", "حادثة الإمارات", "حادثة عمان",
+        "حادثة السعودية", "حادثة ليبيا", "حادثة السودان", "حادثة الأردن", "حادثة الأندلس", "الدولة العباسية حادثة",
+        "الدولة الفاطمية حادثة", "المماليك حادثة", "الدولة الأموية حادثة", "سيل تاريخي", "زلزال تاريخي عربي",
+        "كنز أثري اكتشاف", "اكتشاف أثري مصر", "مقبرة اكتشاف صدفة", "سرقة شهيرة", "خدعة شهيرة", "سفينة غرقت عربية",
+        "طائرة اختفت", "قصة حقيقية عجيبة", "معجزة نجاة", "نجا بأعجوبة", "حيلة تاريخية", "محاكمة غريبة"};
+
+    /** Up to ~150 Arabic Wikipedia article titles from a few random searches (cached per search for 30 days). */
+    static List<String> arabTitles(Context c, Random r) throws Exception {
+        List<String> qs = new ArrayList<>(Arrays.asList(AR_SEARCHES));
+        Collections.shuffle(qs, r);
+        LinkedHashSet<String> out = new LinkedHashSet<>();
+        File dir = new File(c.getFilesDir(), "story-ar");
+        dir.mkdirs();
+        Exception last = null;
+        for (String q : qs.subList(0, 4)) {
+            File f = new File(dir, Util.sha1(q) + ".json");
+            try {
+                JSONArray a;
+                if (f.exists() && System.currentTimeMillis() - f.lastModified() < 30L * 86400000L) {
+                    a = new JSONArray(new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8));
+                } else {
+                    JSONObject j = api(AR, "action=query&list=search&srnamespace=0&srlimit=50&srwhat=text&srsearch="
+                            + URLEncoder.encode(q, "UTF-8"));
+                    JSONArray res = j.getJSONObject("query").getJSONArray("search");
+                    a = new JSONArray();
+                    for (int i = 0; i < res.length(); i++) a.put(res.getJSONObject(i).getString("title"));
+                    try (FileOutputStream o = new FileOutputStream(f)) { o.write(a.toString().getBytes(StandardCharsets.UTF_8)); }
+                }
+                for (int i = 0; i < a.length(); i++) out.add(a.getString(i));
+            } catch (Exception e) { last = e; }
+        }
+        if (out.isEmpty()) throw last != null ? last : new Exception("Couldn't search Arabic Wikipedia. Check the internet.");
+        return new ArrayList<>(out);
     }
 
     /** All article titles linked from Wikipedia:Unusual_articles (cached for 30 days). */
@@ -80,6 +128,7 @@ final class Story {
     /** Picks a story (today's, or a random one), reads its article and writes the narration. */
     static Poem prepare(Context c, String lang, boolean today) throws Exception {
         if (Prefs.s(c, Prefs.GEM_KEY).isEmpty()) throw new Exception("Add your Gemini API key in Settings first.");
+        if (lang.equals("ar")) return prepareArab(c, today);
         List<String> all = new ArrayList<>(titles(c));
         List<String> used = new ArrayList<>(Arrays.asList(Prefs.s(c, Prefs.STORY_USED, "").split("\n")));
         all.removeAll(used);
@@ -115,8 +164,50 @@ final class Story {
         throw new Exception("Couldn't find a suitable story right now. Try “Another story”.");
     }
 
-    private static JSONObject article(String title) throws Exception {
-        JSONObject j = api("action=query&redirects=1&prop=extracts%7Cinfo&explaintext=1&exsectionformat=plain&inprop=url&titles="
+    private static Poem prepareArab(Context c, boolean today) throws Exception {
+        Random r = today ? new Random(todaySeed()) : new Random();
+        List<String> all = arabTitles(c, r);
+        all.removeAll(Arrays.asList(Prefs.s(c, Prefs.STORY_USED, "").split("\n")));
+        if (all.isEmpty()) {
+            if (today) return prepareArab(c, false);
+            throw new Exception("No new Arab story in this search. Tap “Another story”.");
+        }
+        Collections.shuffle(all, r);
+        List<String> batch = all.subList(0, Math.min(80, all.size()));
+        String pickPrompt = "These are Arabic Wikipedia article titles. Choose up to 6 that are an ARAB story: a REAL strange, "
+            + "surprising or bizarre EVENT or INCIDENT that actually happened in the Arab world or in Arab/Islamic history "
+            + "(Egypt, the Levant, Iraq, the Gulf and Arabian Peninsula, Yemen, North Africa, Sudan, al-Andalus...), or with Arabs "
+            + "at its centre — e.g. a strange flood or accident, a mysterious disappearance, an odd trial, a famous trick, an "
+            + "amazing discovery or survival, a curious episode of the Abbasid, Fatimid or Mamluk era. NOT events of other "
+            + "countries, not people biographies, places, books, films, sports or general topics unless the article is mainly "
+            + "about one strange event. Advertiser-friendly for YouTube: skip anything centred on gore, many deaths, sexual "
+            + "content, abuse, suicide, terrorism, wars of today or sectarian/political disputes. Order them from most "
+            + "fascinating to least. Titles:\n" + new JSONArray(batch).toString()
+            + "\nReturn ONLY JSON: {\"picks\": [exact titles]}";
+        JSONObject pj = gemini(c, pickPrompt, 0.4);
+        JSONArray picks = pj.optJSONArray("picks");
+        List<String> order = new ArrayList<>();
+        if (picks != null) for (int i = 0; i < picks.length(); i++) if (batch.contains(picks.optString(i))) order.add(picks.optString(i));
+        if (order.isEmpty()) throw new Exception("No Arab story found in this search. Tap “Another story”.");
+        for (String title : order) {
+            JSONObject page = article(AR, title);
+            if (page == null) continue;
+            String text = page.optString("extract", "");
+            if (text.length() < 500) continue;
+            if (text.length() > 7000) text = text.substring(0, 7000);
+            Poem p = write(c, "ar", page.optString("title", title), text);
+            if (p == null) continue;
+            p.sourceUrl = page.optString("fullurl", "https://ar.wikipedia.org/wiki/" + title.replace(' ', '_'));
+            if (!p.sourceUrl.contains(AR)) p.sourceUrl = "https://ar.wikipedia.org/wiki/" + title.replace(' ', '_');
+            return p;
+        }
+        throw new Exception("Couldn't find a suitable Arab story right now. Try “Another story”.");
+    }
+
+    private static JSONObject article(String title) throws Exception { return article(EN, title); }
+
+    private static JSONObject article(String host, String title) throws Exception {
+        JSONObject j = api(host, "action=query&redirects=1&prop=extracts%7Cinfo&explaintext=1&exsectionformat=plain&inprop=url&titles="
                 + URLEncoder.encode(title, "UTF-8"));
         JSONArray pages = j.getJSONObject("query").optJSONArray("pages");
         if (pages == null || pages.length() == 0 || pages.getJSONObject(0).optBoolean("missing")) return null;
@@ -129,13 +220,14 @@ final class Story {
         String prompt = "Write a YouTube Short narration about this real event, using ONLY facts stated in the Wikipedia text below. "
             + "Never invent names, numbers, dates, quotes or details; if something is uncertain in the text, say so.\n"
             + "Language: " + (ar ? "Arabic (clear Modern Standard Arabic, fully diacritized with تشكيل so a voice reads it correctly)" : "English (simple, vivid)") + ".\n"
+            + (ar ? "The story is from Arabic Wikipedia and is an Arab story: tell it as it is, keeping its Arabic names and places.\n" : "")
             + "Article: " + title + "\n---\n" + text + "\n---\n"
             + "Return ONLY a JSON object:\n"
             + "\"name\": a short name for the event in " + (ar ? "Arabic" : "English") + " (max 40 characters).\n"
             + "\"script\": the narration, " + (ar ? "110 to 150" : "120 to 160") + " words. First sentence is a strong hook that makes "
             + "people stay; then tell what happened in order; end with one short line that leaves the viewer amazed or asks them a question.\n"
             + "\"title\": YouTube title in " + (ar ? "Arabic" : "English") + ", max 70 characters, intriguing but honest (no false claims).\n"
-            + "\"description\": 2 or 3 short lines in " + (ar ? "Arabic" : "English") + ", then a line: Source: Wikipedia — " + title + " (CC BY-SA 4.0)\n"
+            + "\"description\": 2 or 3 short lines in " + (ar ? "Arabic" : "English") + ", then a line: " + (ar ? "المصدر: ويكيبيديا — " : "Source: Wikipedia — ") + title + " (CC BY-SA 4.0)\n"
             + "\"hashtags\": 3 to 5 hashtags in " + (ar ? "Arabic" : "English") + " without # and without spaces.\n"
             + "\"image_queries\": 4 short English search phrases to find REAL photos or old illustrations of this exact event on "
             + "Wikimedia Commons: the event itself, the place and year, the main objects or buildings involved (e.g. \"Boston molasses disaster 1919\", "
@@ -154,7 +246,8 @@ final class Story {
         p.meaning = j.optString("script", "").trim();
         p.title = j.optString("title", "").trim();
         p.description = j.optString("description", "").trim();
-        if (!p.description.contains("Wikipedia")) p.description += "\nSource: Wikipedia — " + title + " (CC BY-SA 4.0)";
+        if (!p.description.contains("Wikipedia") && !p.description.contains("ويكيبيديا"))
+            p.description += (ar ? "\nالمصدر: ويكيبيديا — " : "\nSource: Wikipedia — ") + title + " (CC BY-SA 4.0)";
         JSONArray ht = j.optJSONArray("hashtags");
         if (ht != null) for (int i = 0; i < ht.length() && p.tags.size() < 5; i++) {
             String x = ht.optString(i, "").replace("#", "").trim().replaceAll("\\s+", "_");
@@ -185,7 +278,7 @@ final class Story {
         List<Nature.Photo> out = new ArrayList<>();
         List<String> files = new ArrayList<>();
         try {
-            JSONObject j = api("action=query&redirects=1&prop=pageimages%7Cimages&piprop=name&imlimit=60&titles="
+            JSONObject j = api(host(p), "action=query&redirects=1&prop=pageimages%7Cimages&piprop=name&imlimit=60&titles="
                     + URLEncoder.encode(p.sourceTitle, "UTF-8"));
             JSONObject pg = j.getJSONObject("query").getJSONArray("pages").getJSONObject(0);
             String main = pg.optString("pageimage", "");
@@ -197,7 +290,7 @@ final class Story {
             }
         } catch (Exception ignored) { }
         List<JSONObject> infos = new ArrayList<>();
-        try { if (!files.isEmpty()) infos.addAll(fileInfo(files.subList(0, Math.min(25, files.size())), "en.wikipedia.org")); } catch (Exception ignored) { }
+        try { if (!files.isEmpty()) infos.addAll(fileInfo(files.subList(0, Math.min(25, files.size())), host(p))); } catch (Exception ignored) { }
 
         List<String> queries = new ArrayList<>(p.imageQueries);
         if (queries.isEmpty()) queries.add(p.sourceTitle);
@@ -263,6 +356,9 @@ final class Story {
         return !low.matches(".*(logo|icon|flag of|coat of arms|map|locator|symbol|signature|seal of|commons-|wiki|edit-|question_book|ambox|disambig).*");
     }
 
+    /** "File:x.jpg" and "ملف:x.jpg" are the same file. */
+    private static String noNs(String t) { int i = t.indexOf(':'); return (i < 0 ? t : t.substring(i + 1)).replace('_', ' ').trim(); }
+
     private static List<JSONObject> fileInfo(List<String> files, String host) throws Exception {
         List<JSONObject> out = new ArrayList<>();
         JSONObject info = new JSONObject(new String(Net.get("https://" + host + "/w/api.php?format=json&formatversion=2&action=query"
@@ -272,7 +368,7 @@ final class Story {
         // keep the article's order (main image first)
         for (String f : files)
             for (int i = 0; i < ip.length(); i++)
-                if (ip.getJSONObject(i).optString("title").equalsIgnoreCase(f)) { out.add(ip.getJSONObject(i)); break; }
+                if (noNs(ip.getJSONObject(i).optString("title")).equalsIgnoreCase(noNs(f))) { out.add(ip.getJSONObject(i)); break; }
         return out;
     }
 
