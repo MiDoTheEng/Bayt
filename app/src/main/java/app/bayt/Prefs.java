@@ -68,6 +68,7 @@ final class Prefs {
           + "and pause naturally between the two halves of the verse.";
     static final String SPEED = "speed";
     static final String SILENT = "silent";              // "yes" = poetry videos without a voice (text + background sound)                // recitation speed, e.g. "1.15"
+    static final String ONE_TAKE = "oneTake";           // "no" = poetry recorded verse by verse (default: the whole poem in one take)
 
     static final String DEF_NARRATION_STYLE =
             "Calm, clear Modern Standard Arabic narration; warm and engaging, moderate pace. "

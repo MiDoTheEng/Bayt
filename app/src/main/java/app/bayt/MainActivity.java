@@ -673,7 +673,7 @@ public class MainActivity extends Activity {
         LinearLayout pc = card();
         pc.addView(label("Pronunciation", 15, GOLD));
         TextView st = label(Hadith.checkOn(this)
-                ? "Listen before you make the video: every part is recorded, then checked by ear against the tashkeel."
+                ? "Listen before you make the video: the hadith is recorded in one take, then checked by ear against the tashkeel."
                 : "Pronunciation check is off (or no Gemini key) — listen carefully yourself.", 13, MUTE);
         pc.addView(st);
         LinearLayout results = new LinearLayout(this);
@@ -724,64 +724,36 @@ public class MainActivity extends Activity {
         }));
     }
 
-    /** Records (or reuses) every part, checks it, plays the whole hadith and lists any doubtful word. */
-    private void hadithListen(TextView st, LinearLayout results, boolean redoDoubts, boolean redoAll) {
+    /** Records (or reuses) the whole hadith in one take, checks it by ear, plays it and lists any doubtful word. */
+    private void hadithListen(TextView st, LinearLayout results, boolean again, boolean unused) {
         if (hadithWorking) return;
         hadithWorking = true;
         final Poem p = poem;
         results.removeAllViews();
         ex.submit(() -> {
             try {
-                List<String> parts = Hadith.parts(this, p.hText, p.translations.isEmpty() ? Renderer.Q_MAX_LINES : 3);
-                List<Tts.Pcm> pcms = new ArrayList<>();
-                List<List<String>> issues = new ArrayList<>();
-                for (int k = 0; k < parts.size(); k++) {
-                    final int kk = k;
-                    boolean again = redoAll;
-                    if (redoDoubts && !again) {
-                        Hadith.Take prev = Hadith.record(this, parts.get(k), false, null);
-                        again = prev.issues != null && !prev.issues.isEmpty();
-                        if (!again) { pcms.add(prev.pcm); issues.add(prev.issues); continue; }
-                    }
-                    Hadith.Take t = Hadith.record(this, parts.get(k), again,
-                            s -> ui.post(() -> st.setText(s + " — part " + (kk + 1) + " of " + parts.size() + "…")));
-                    pcms.add(t.pcm);
-                    issues.add(t.issues);
-                }
-                Tts.Pcm all = Hadith.join(pcms);
+                Hadith.Take t = Hadith.record(this, p.hText, again, s -> ui.post(() -> st.setText(s + "…")));
+                Tts.Pcm all = t.pcm;
                 ui.post(() -> {
                     hadithWorking = false;
                     if (!screen.equals("hadith-review") || poem != p) return;
                     play(all);
-                    int bad = 0, unchecked = 0;
-                    for (int k = 0; k < parts.size(); k++) {
-                        List<String> is = issues.get(k);
-                        if (is == null) { unchecked++; continue; }
-                        if (is.isEmpty()) continue;
-                        bad++;
-                        TextView pt = label("Part " + (k + 1) + ":  " + parts.get(k), 15, TXT, arabic);
-                        pt.setGravity(Gravity.RIGHT);
-                        results.addView(pt);
-                        for (String x : is) results.addView(status(AMBER, x));
-                    }
                     double sec = all.s.length / (double) all.rate + 1.6;
                     String len = "  ·  about " + (int) Math.round(sec) + " s" + (sec > Hadith.MAX_SECONDS ? " — too long for a Short, pick another" : "");
-                    if (bad == 0 && unchecked == 0) {
-                        st.setText("");
-                        results.addView(status(GREEN, "All " + parts.size() + " parts checked: every word matches the tashkeel." + len));
-                    } else if (bad == 0) {
-                        st.setText("");
-                        results.addView(status(AMBER, "Playing. " + unchecked + " part(s) couldn't be checked by ear — listen carefully." + len));
+                    st.setText("");
+                    if (t.issues == null) {
+                        results.addView(status(AMBER, "Playing. It couldn't be checked by ear — listen carefully." + len));
+                    } else if (t.issues.isEmpty()) {
+                        results.addView(status(GREEN, "Checked: every word matches the tashkeel." + len));
                     } else {
-                        st.setText("Gemini still heard a doubt after 3 takes in " + bad + " part(s). Listen to those words; "
-                                + "checks can be over-strict, so trust your ear." + len);
-                        gap(results, 6);
-                        results.addView(btn("Re-record only these parts", false, v -> hadithListen(st, results, true, false)));
+                        st.setText("Gemini still heard a doubt after 3 takes. Listen to these words; checks can be over-strict, "
+                                + "so trust your ear." + len);
+                        for (String x : t.issues) results.addView(status(AMBER, x));
                     }
                     gap(results, 6);
                     results.addView(btn("▶  Play again", false, v -> play(all)));
                     gap(results, 6);
-                    results.addView(btn("Record everything again", false, v -> hadithListen(st, results, false, true)));
+                    results.addView(btn("Record it again", false, v -> hadithListen(st, results, true, false)));
                 });
             } catch (Exception e) {
                 ui.post(() -> { hadithWorking = false; st.setText(""); error(e); });
@@ -1240,6 +1212,12 @@ public class MainActivity extends Activity {
         silentCb.setChecked(Prefs.s(this, Prefs.SILENT, "no").equals("yes"));
         v1.addView(silentCb);
         v1.addView(label("Off by default. When on, each verse and the meaning stay on screen long enough to read, and no voice tokens are used.", 12, MUTE));
+        CheckBox oneTakeCb = new CheckBox(this);
+        oneTakeCb.setText("Recite the whole poem in one take");
+        oneTakeCb.setTextColor(TXT);
+        oneTakeCb.setChecked(!Prefs.s(this, Prefs.ONE_TAKE, "yes").equals("no"));
+        v1.addView(oneTakeCb);
+        v1.addView(label("On by default: one continuous reading, no breaks between verses. Turn off to record verse by verse.", 12, MUTE));
         col.addView(v1);
 
         LinearLayout g = card();
@@ -1314,6 +1292,7 @@ public class MainActivity extends Activity {
         Runnable save = () -> {
             Prefs.put(this, Prefs.ENGINE, az.isChecked() ? "azure" : "gemini");
             Prefs.put(this, Prefs.SILENT, silentCb.isChecked() ? "yes" : "no");
+            Prefs.put(this, Prefs.ONE_TAKE, oneTakeCb.isChecked() ? "yes" : "no");
             Prefs.put(this, Prefs.SPEED, speeds[Math.max(0, speed.getSelectedItemPosition())]);
             Prefs.put(this, Prefs.GEM_KEY, gKey.getText().toString());
             Prefs.put(this, Prefs.GEM_VOICE, (String) gVoice.getSelectedItem());

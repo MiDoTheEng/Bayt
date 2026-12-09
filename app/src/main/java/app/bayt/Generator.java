@@ -74,9 +74,23 @@ final class Generator {
             clips.add(clip(Tts.speak(c, poem.hook, "", false)));
             types.add(Timeline.HOOK);
         }
-        // all verses in one recording (same delivery for every verse), then cut into verses at the pauses
-        List<float[]> verseClips = null;   // one recording per verse (the delivery users preferred)
-        for (int i = 0; i < poem.verses.size(); i++) {
+        // The whole poem is recited in ONE recording (one breath, one delivery, no breaks); the verses are then
+        // found in it at the pauses. (Settings can switch back to one recording per verse.)
+        final boolean oneTake = !silent && !Prefs.s(c, Prefs.ONE_TAKE, "yes").equals("no");
+        int verseBlock = -1;
+        int[] verseCuts = null;
+        if (oneTake) {
+            checkCancel();
+            status("Reciting the whole poem in one take…", 0.06f);
+            float[] all = AudioTools.stretch(clip(Tts.speakPoem(c, poem.verses)), Prefs.speed(c));
+            List<String> vt = new ArrayList<>();
+            for (Poem.Verse v : poem.verses) vt.add(v.a + " " + v.b);
+            verseCuts = cutsAtPauses(all, vt, true);
+            verseBlock = clips.size();
+            clips.add(all);
+            types.add(Timeline.VERSE);
+            done += poem.verses.size();
+        } else for (int i = 0; i < poem.verses.size(); i++) {
             checkCancel();
             status("Reciting verse " + (i + 1) + " of " + poem.verses.size() + "…", 0.02f + 0.3f * done++ / steps);
             Poem.Verse v = poem.verses.get(i);
@@ -95,28 +109,50 @@ final class Generator {
         Recipe rc = Recipe.random(c, fonts);
         Random r = new Random(rc.seed);
         Timeline tl = new Timeline();
+        List<Double> clipStart = new ArrayList<>();
         double t = 0.15;   // poetry from the first second
         int verseIdx = 0;
         for (int i = 0; i < clips.size(); i++) {
             float[] x = clips.get(i);
             int type = types.get(i);
-            Timeline.Seg s = new Timeline.Seg();
-            s.type = type;
-            s.start = t;
-            s.end = t + (double) x.length / AudioTools.SR;
-            if (type == Timeline.VERSE) {
-                Poem.Verse v = poem.verses.get(verseIdx);
-                s.index = verseIdx++;
-                if (v.b.isEmpty()) s.split = s.end;
-                else {
-                    double la = Poem.key(v.a).length(), lb = Poem.key(v.b).length();
-                    double ratio = la / Math.max(1, la + lb);
-                    s.split = silent ? t + readSeconds(v.a) + 0.3
-                            : t + (double) AudioTools.splitPoint(x, ratio) / AudioTools.SR;
+            clipStart.add(t);
+            double clipEnd = t + (double) x.length / AudioTools.SR;
+            if (i == verseBlock) {
+                // one recording: every verse is a piece of it, shown exactly while it is recited
+                for (int k = 0; k < poem.verses.size(); k++) {
+                    Poem.Verse v = poem.verses.get(k);
+                    Timeline.Seg s = new Timeline.Seg();
+                    s.type = Timeline.VERSE;
+                    s.index = verseIdx++;
+                    s.start = t + (double) verseCuts[k] / AudioTools.SR;
+                    s.end = t + (double) verseCuts[k + 1] / AudioTools.SR;
+                    if (v.b.isEmpty()) s.split = s.end;
+                    else {
+                        float[] part = java.util.Arrays.copyOfRange(x, verseCuts[k], Math.max(verseCuts[k] + 1, verseCuts[k + 1]));
+                        double la = Poem.key(v.a).length(), lb = Poem.key(v.b).length();
+                        s.split = s.start + (double) AudioTools.splitPoint(part, la / Math.max(1, la + lb)) / AudioTools.SR;
+                    }
+                    tl.segs.add(s);
                 }
+            } else {
+                Timeline.Seg s = new Timeline.Seg();
+                s.type = type;
+                s.start = t;
+                s.end = clipEnd;
+                if (type == Timeline.VERSE) {
+                    Poem.Verse v = poem.verses.get(verseIdx);
+                    s.index = verseIdx++;
+                    if (v.b.isEmpty()) s.split = s.end;
+                    else {
+                        double la = Poem.key(v.a).length(), lb = Poem.key(v.b).length();
+                        double ratio = la / Math.max(1, la + lb);
+                        s.split = silent ? t + readSeconds(v.a) + 0.3
+                                : t + (double) AudioTools.splitPoint(x, ratio) / AudioTools.SR;
+                    }
+                }
+                tl.segs.add(s);
             }
-            tl.segs.add(s);
-            t = s.end;
+            t = clipEnd;
             boolean nextIsMeaning = i + 1 < clips.size() && types.get(i + 1) == Timeline.MEANING;
             if (i + 1 < clips.size()) t += type == Timeline.HOOK ? 0.55 : nextIsMeaning ? 0.8 : 0.6 + r.nextDouble() * 0.25;
         }
@@ -132,7 +168,7 @@ final class Generator {
         float[] mix = new float[n];
         for (int i = 0; i < clips.size(); i++) {
             float[] x = clips.get(i);
-            int off = (int) (tl.segs.get(i).start * AudioTools.SR);
+            int off = (int) (clipStart.get(i) * AudioTools.SR);
             for (int k = 0; k < x.length && off + k < n; k++) mix[off + k] += x[k];
         }
         return produce(rc, tl, mix, Prefs.s(c, Prefs.AMBIENCE), Prefs.s(c, Prefs.HANDLE));
@@ -481,34 +517,32 @@ final class Generator {
         List<String> parts = Hadith.parts(c, poem.hText, withTr ? 3 : Renderer.Q_MAX_LINES);
         if (parts.isEmpty()) throw new Exception("This hadith has no text.");
         List<List<String>> tr = Hadith.splitTranslations(poem, parts);
+        // the whole hadith in ONE recording (checked by ear, best of 3 takes); each part is shown while it is said
+        Hadith.Take tk = Hadith.record(c, poem.hText, false, s -> status(s + "…", 0.1f));
+        checkCancel();
+        StringBuilder doubts = new StringBuilder();
+        if (tk.issues != null) for (String x : tk.issues) doubts.append(doubts.length() > 0 ? "\n" : "").append(x);
+        float[] voice = clip(tk.pcm);
+        int[] cut = cutsAtPauses(voice, parts, false);
         Timeline tl = new Timeline();
         List<float[]> placed = new ArrayList<>();
         List<Double> starts = new ArrayList<>();
-        StringBuilder doubts = new StringBuilder();
-        double t = 0.25;
+        double t0 = 0.25;
         for (int k = 0; k < parts.size(); k++) {
-            checkCancel();
-            final int kk = k;
-            final float p0 = 0.03f + 0.31f * k / parts.size();
-            Hadith.Take tk = Hadith.record(c, parts.get(k), false,
-                    s -> status(s + " — part " + (kk + 1) + " of " + parts.size() + "…", p0));
-            if (tk.issues != null && !tk.issues.isEmpty())
-                for (String x : tk.issues) doubts.append(doubts.length() > 0 ? "\n" : "").append(x);
-            float[] x = clip(tk.pcm);
             Timeline.Seg sg = new Timeline.Seg();
             sg.type = Timeline.VERSE;
             sg.index = poem.verses.size();
-            sg.start = t;
-            sg.end = t + (double) x.length / AudioTools.SR;
+            sg.start = t0 + (double) cut[k] / AudioTools.SR;
+            sg.end = t0 + (double) cut[k + 1] / AudioTools.SR;
             sg.split = sg.end;
             tl.segs.add(sg);
             Poem.Verse v = new Poem.Verse(parts.get(k), "");
             for (List<String> sp : tr) v.tr.add(k < sp.size() ? sp.get(k) : "");
             poem.verses.add(v);
-            placed.add(x);
-            starts.add(t);
-            t = sg.end + 0.3;
         }
+        placed.add(voice);
+        starts.add(t0);
+        double t = t0 + (double) voice.length / AudioTools.SR + 0.3;
         poem.hIssues = doubts.toString();
         double total = t - 0.3 + 1.4;
         if (total > Hadith.MAX_SECONDS + 0.5)
@@ -552,27 +586,7 @@ final class Generator {
         float[] voice = AudioTools.stretch(clip(Tts.story(c, poem.meaning.trim(), poem.lang)), speed);
         checkCancel();
         int parts = poem.spoken.size();
-        double[] w = new double[parts];
-        double sum = 0;
-        for (int k = 0; k < parts; k++) {
-            String p = poem.spoken.get(k).trim();
-            w[k] = p.replaceAll("[\\s\\p{Punct}،؛؟«»\\u064B-\\u0652]", "").length() + 1;
-            if (p.matches(".*[.!?؟؛:]$")) w[k] += 9;          // a full stop is a breath in the reading
-            else if (p.matches(".*[,،]$")) w[k] += 4;
-            sum += w[k];
-        }
-        int[] cut = new int[parts + 1];
-        cut[0] = 0;
-        cut[parts] = voice.length;
-        double acc = 0;
-        int win = (int) (0.6 * AudioTools.SR);
-        for (int k = 1; k < parts; k++) {
-            acc += w[k - 1];
-            int target = (int) (voice.length * acc / sum);
-            int lo = Math.max(cut[k - 1] + AudioTools.SR / 3, target - win);
-            int hi = Math.min(voice.length - AudioTools.SR / 3, target + win);
-            cut[k] = hi > lo ? AudioTools.nearestPause(voice, lo, hi, target) : Math.max(cut[k - 1] + 1, target);
-        }
+        int[] cut = cutsAtPauses(voice, poem.spoken, false);
         double t0 = 0.1;
         Timeline tl = new Timeline();
         for (int k = 0; k < parts; k++) {
@@ -597,6 +611,39 @@ final class Generator {
         Result r = produce(rc, tl, mix, Prefs.s(c, Prefs.AMBIENCE), Prefs.s(c, Prefs.S_HANDLE));
         Story.markUsed(c, poem.sourceTitle);
         return r;
+    }
+
+    /** Weight of a piece of text for timing: its letters, plus a breath for a full stop or comma at its end. */
+    private static double textWeight(String p) {
+        p = p.trim();
+        double w = p.replaceAll("[\\s\\p{Punct}،؛؟«»\\u064B-\\u0652\\u0670]", "").length() + 1;
+        if (p.matches("(?s).*[.!?؟؛:]$")) w += 9;
+        else if (p.matches("(?s).*[,،]$")) w += 4;
+        return w;
+    }
+
+    /**
+     * Where each piece of one continuous recording starts (sample index), pieces.size()+1 values: the position expected
+     * from the text, moved to the nearest pause (or the longest pause, for verses, which have a clear breath between them).
+     */
+    private static int[] cutsAtPauses(float[] voice, List<String> pieces, boolean longest) {
+        int n = pieces.size();
+        double[] w = new double[n];
+        double sum = 0;
+        for (int k = 0; k < n; k++) { w[k] = textWeight(pieces.get(k)); sum += w[k]; }
+        int[] cut = new int[n + 1];
+        cut[n] = voice.length;
+        double acc = 0;
+        int win = (int) ((longest ? 1.2 : 0.6) * AudioTools.SR);
+        for (int k = 1; k < n; k++) {
+            acc += w[k - 1];
+            int target = (int) (voice.length * acc / sum);
+            int lo = Math.max(cut[k - 1] + AudioTools.SR / 3, target - win);
+            int hi = Math.min(voice.length - AudioTools.SR / 3, target + win);
+            if (hi <= lo) cut[k] = Math.min(voice.length - 1, Math.max(cut[k - 1] + 1, target));
+            else cut[k] = longest ? AudioTools.longestPause(voice, lo, hi, target) : AudioTools.nearestPause(voice, lo, hi, target);
+        }
+        return cut;
     }
 
     private List<Nature.Photo> storyPhotos;
