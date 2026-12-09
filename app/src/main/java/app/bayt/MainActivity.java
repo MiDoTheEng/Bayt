@@ -400,22 +400,31 @@ public class MainActivity extends Activity {
         LinearLayout col = page("Bayt  ·  بيت", true);
         col.addView(modeSwitch("stories"));
         gap(col, 12);
-        col.addView(label("Strange events that really happened. Every day there's a new story, taken from Wikipedia (English: its list of "
-                + "unusual articles; Arabic: Arab events from Arabic Wikipedia). The narration is written only from the article — nothing invented — and you review it first.", 14, MUTE));
+        col.addView(label("Strange events that really happened — a new one every day. Written only from the Wikipedia "
+                + "article, nothing invented, and you review it first.", 14, MUTE));
         gap(col, 14);
 
+        boolean isAr = Prefs.s(this, Prefs.S_LANG, "en").equals("ar");
         LinearLayout lc = card();
         lc.addView(label("Language", 13, MUTE));
-        RadioGroup lg = new RadioGroup(this);
-        lg.setOrientation(RadioGroup.HORIZONTAL);
-        RadioButton en = radio("English");
-        RadioButton ar = radio("العربية — قصص عربية من التاريخ والعالم العربي");
-        lg.addView(en);
-        lg.addView(ar);
-        (Prefs.s(this, Prefs.S_LANG, "en").equals("ar") ? ar : en).setChecked(true);
-        lg.setOnCheckedChangeListener((g2, id) -> Prefs.put(this, Prefs.S_LANG, id == ar.getId() ? "ar" : "en"));
-        lc.addView(lg);
+        gap(lc, 8);
+        LinearLayout seg = row();
+        Button enB = btn("English", !isAr, v -> { Prefs.put(this, Prefs.S_LANG, "en"); showStories(); });
+        Button arB = btn("العربية", isAr, v -> { Prefs.put(this, Prefs.S_LANG, "ar"); showStories(); });
+        enB.setTextSize(15);
+        arB.setTextSize(17);
+        arB.setTypeface(arabic);
+        seg.addView(weight(enB));
+        gapH(seg, 8);
+        seg.addView(weight(arB));
+        lc.addView(seg);
+        gap(lc, 10);
+        TextView hint = label(isAr ? "قصص عربية: أحداث غريبة حقيقية من التاريخ والعالم العربي، من ويكيبيديا العربية."
+                : "Strange events from around the world, from Wikipedia's list of unusual articles.", isAr ? 15 : 13, MUTE, isAr ? arabic : null);
+        if (isAr) { hint.setGravity(Gravity.RIGHT); hint.setTextDirection(View.TEXT_DIRECTION_RTL); }
+        lc.addView(hint);
         col.addView(lc);
+        gap(col, 12);
 
         col.addView(btn("Today's strange story", true, v -> runStoryPick(true)));
         gap(col, 8);
