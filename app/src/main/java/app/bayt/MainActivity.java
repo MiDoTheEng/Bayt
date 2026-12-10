@@ -289,7 +289,7 @@ public class MainActivity extends Activity {
         TextView where = label("", 13, GOLD, arabic);
         cv.addView(where);
         CheckBox fullCb = new CheckBox(this);
-        fullCb.setText("Whole surah — over 3 minutes it becomes a normal landscape YouTube video (16:9), scenery changes as it goes");
+        fullCb.setText("Whole surah — a normal landscape YouTube video (16:9), not a Short; scenery changes as it goes");
         fullCb.setTextColor(TXT);
         cv.addView(fullCb);
         cv.addView(label("Whole ayat are added until 59 seconds. If the next ayah is too long, the video stops at a pause inside it "
@@ -988,7 +988,15 @@ public class MainActivity extends Activity {
         boolean exists = videoExists(uri);
         if (exists) {
             vv.setVideoURI(uri);
-            vv.setOnPreparedListener(mp -> { mp.setLooping(true); vv.start(); });
+            vv.setOnPreparedListener(mp -> {
+                // landscape video (whole surah / over 3 minutes): show it full width at 16:9
+                if (mp.getVideoWidth() > mp.getVideoHeight()) {
+                    LinearLayout.LayoutParams wl = new LinearLayout.LayoutParams(-1, (col.getWidth() > 0 ? col.getWidth() : dp(340)) * 9 / 16);
+                    box.setLayoutParams(wl);
+                }
+                mp.setLooping(true);
+                vv.start();
+            });
             vv.setOnErrorListener((mp, w, e) -> { toast("Preview can't play here — the file is in Movies/Bayt."); return true; });
         }
         gap(col, 10);

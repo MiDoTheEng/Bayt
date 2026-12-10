@@ -199,7 +199,7 @@ final class Generator {
         File out = new File(c.getCacheDir(), "render.mp4");
         if (out.exists()) out.delete();
         // over 3 minutes it can't be a Short: make a normal (landscape 16:9) YouTube video instead
-        Renderer.setWide(total > 180);
+        Renderer.setWide(total > 180 || poem.fullSurah);   // a whole surah is always a normal video, even a short surah
         Renderer rd = new Renderer(c, rc, tl, poem, handle);
         if (storyPhotos != null && !storyPhotos.isEmpty()) rd.setGallery(storyPhotos);
         else if (naturePhoto != null) rd.setPhoto(naturePhoto);
