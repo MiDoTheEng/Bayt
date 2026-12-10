@@ -56,7 +56,8 @@ final class Generator {
 
     Result run() throws Exception {
         Tts.fresh = newTake;
-        try { return runInner(); } finally { Tts.fresh = false; }
+        Renderer.setWide(false);   // planning (screen-sized parts) is always done for the Shorts frame
+        try { return runInner(); } finally { Tts.fresh = false; Renderer.setWide(false); }
     }
 
     private Result runInner() throws Exception {
@@ -197,13 +198,15 @@ final class Generator {
         // ---- 4. video
         File out = new File(c.getCacheDir(), "render.mp4");
         if (out.exists()) out.delete();
+        // over 3 minutes it can't be a Short: make a normal (landscape 16:9) YouTube video instead
+        Renderer.setWide(total > 180);
         Renderer rd = new Renderer(c, rc, tl, poem, handle);
         if (storyPhotos != null && !storyPhotos.isEmpty()) rd.setGallery(storyPhotos);
         else if (naturePhoto != null) rd.setPhoto(naturePhoto);
         Bitmap frame = Bitmap.createBitmap(Renderer.W, Renderer.H, Bitmap.Config.ARGB_8888);
         Canvas cv = new Canvas(frame);
         int frames = (int) Math.ceil(total * FPS);
-        VideoEncoder ve = VideoEncoder.open(out, aac);
+        VideoEncoder ve = VideoEncoder.open(out, aac, Renderer.wide);
         boolean ok = false;
         try {
             for (int f = 0; f < frames; f++) {
@@ -212,7 +215,8 @@ final class Generator {
                 rd.draw(cv, ft);
                 ve.frame(frame, (long) f * 1_000_000_000L / FPS);
                 if (f % 15 == 0) {
-                    Bitmap pv = Bitmap.createScaledBitmap(frame, 270, 480, true);
+                    Bitmap pv = Renderer.wide ? Bitmap.createScaledBitmap(frame, 480, 270, true)
+                            : Bitmap.createScaledBitmap(frame, 270, 480, true);
                     l.onStatus("Drawing the video… " + (int) (100f * f / frames) + "%", 0.36f + 0.6f * f / frames, pv);
                 }
             }

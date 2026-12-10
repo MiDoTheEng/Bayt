@@ -43,9 +43,9 @@ final class VideoEncoder {
     /** Long videos (a whole surah) use a lower bitrate so the file stays a sensible size. */
     static volatile boolean longVideo = false;
 
-    static VideoEncoder open(File out, AudioTools.Aac audio) throws Exception {
+    static VideoEncoder open(File out, AudioTools.Aac audio, boolean wide) throws Exception {
         Exception last = null;
-        int[][] sizes = {{1080, 1920}, {720, 1280}};
+        int[][] sizes = wide ? new int[][]{{1920, 1080}, {1280, 720}} : new int[][]{{1080, 1920}, {720, 1280}};
         for (int[] s : sizes) {
             try { return new VideoEncoder(out, s[0], s[1], audio); } catch (Exception e) { last = e; }
         }

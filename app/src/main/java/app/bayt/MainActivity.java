@@ -289,7 +289,7 @@ public class MainActivity extends Activity {
         TextView where = label("", 13, GOLD, arabic);
         cv.addView(where);
         CheckBox fullCb = new CheckBox(this);
-        fullCb.setText("Whole surah — a long video (not a Short), scenery changes as it goes");
+        fullCb.setText("Whole surah — over 3 minutes it becomes a normal landscape YouTube video (16:9), scenery changes as it goes");
         fullCb.setTextColor(TXT);
         cv.addView(fullCb);
         cv.addView(label("Whole ayat are added until 59 seconds. If the next ayah is too long, the video stops at a pause inside it "
@@ -976,11 +976,13 @@ public class MainActivity extends Activity {
 
     private void showResult(Uri uri, String title, String desc, double sec, boolean fromHistory) {
         screen = fromHistory ? "result-history" : "result";
-        LinearLayout col = page(fromHistory ? "Saved Short" : "Your Short", false);
+        LinearLayout col = page(sec > 180 ? (fromHistory ? "Saved video" : "Your video") : (fromHistory ? "Saved Short" : "Your Short"), false);
         FrameLayout box = new FrameLayout(this);
         VideoView vv = new VideoView(this);
         box.addView(vv, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(243), dp(432));
+        boolean wideVideo = sec > 180;   // over 3 minutes = normal landscape YouTube video
+        LinearLayout.LayoutParams lp = wideVideo ? new LinearLayout.LayoutParams(-1, dp(200))
+                : new LinearLayout.LayoutParams(dp(243), dp(432));
         lp.gravity = Gravity.CENTER_HORIZONTAL;
         col.addView(box, lp);
         boolean exists = videoExists(uri);

@@ -24,11 +24,24 @@ import android.text.TextPaint;
 import java.util.HashMap;
 import java.util.Random;
 
-/** Draws one frame (1080x1920) of the Short at time t. Everything is drawn in code, so it is all original. */
+/**
+ * Draws one frame at time t: 1080x1920 for a Short, or 1920x1080 (normal YouTube video) for anything over 3 minutes.
+ * Everything is drawn in code, so it is all original.
+ */
 final class Renderer {
-    static final int W = 1080, H = 1920;
-    static final float MAX_W = W * 0.76f;   // keep text clear of the Shorts buttons on the right
-    static final float CX = W * 0.48f;
+    static int W = 1080, H = 1920;
+    static float MAX_W = W * 0.76f;   // keep text clear of the Shorts buttons on the right
+    static float CX = W * 0.48f;
+    static boolean wide = false;
+
+    /** Switch between the Shorts frame (portrait) and a normal landscape video frame. */
+    static void setWide(boolean on) {
+        wide = on;
+        W = on ? 1920 : 1080;
+        H = on ? 1080 : 1920;
+        MAX_W = on ? W * 0.70f : W * 0.76f;
+        CX = on ? W * 0.5f : W * 0.48f;
+    }
 
     private final Recipe rc;
     private final Timeline tl;
@@ -626,7 +639,8 @@ final class Renderer {
             for (String tx : v.tr) if (!tx.isEmpty()) trs.add(layout(tx, Typeface.DEFAULT, 36, withAlpha(rc.text, 225), MAX_W, 1.3f));
             for (StaticLayout l : trs) blockH += 26 + l.getHeight();
         }
-        float top = Math.max(H * 0.27f, (quran && !trs.isEmpty() ? H * 0.46f : H * rc.textY) - blockH / 2f);
+        float top = wide ? Math.max(H * 0.30f, H * 0.58f - blockH / 2f)
+                : Math.max(H * 0.27f, (quran && !trs.isEmpty() ? H * 0.46f : H * rc.textY) - blockH / 2f);
 
         double aEnd = lb == null ? s.end : s.split;
         float ra = (float) ((t - s.start + 0.15) / Math.max(0.3, (aEnd - s.start) * 0.88));
@@ -693,7 +707,7 @@ final class Renderer {
         if (poem.poet.isEmpty()) return;
         float a = 1f;
         StaticLayout name = layout(poem.poet, verseTf, 50 * fontScale, rc.accent, MAX_W, 1.1f);
-        float top = H * 0.155f;
+        float top = wide ? H * 0.07f : H * 0.155f;
         drawText(c, name, top, a, 1f, Recipe.A_FADE);
         float y = top + name.getHeight() + 8;
         if (!poem.era.isEmpty()) {
@@ -711,10 +725,10 @@ final class Renderer {
 
     private void drawHandle(Canvas c, double t) {
         if (handle.isEmpty()) return;
-        if (quran && !poem.translations.isEmpty()) return;   // the space is used by the translations
+        if (quran && !poem.translations.isEmpty() && !wide) return;   // the space is used by the translations
         float a = Util.ease((t - 0.3) / 0.8) * 0.6f;
         StaticLayout l = layout(handle, bodyTf, 34, rc.text, MAX_W, 1.0f);
-        drawText(c, l, H * 0.715f, a, 1f, Recipe.A_FADE);
+        drawText(c, l, wide ? H * 0.91f : H * 0.715f, a, 1f, Recipe.A_FADE);
     }
 
     private void diamond(Canvas c, float x, float y, float r, int color) {
