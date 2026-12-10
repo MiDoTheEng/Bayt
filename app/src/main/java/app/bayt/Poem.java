@@ -31,6 +31,7 @@ final class Poem {
     boolean isQuran() { return quranSurah > 0; }
 
     // Hadith videos: exact diacritized text from the collection (never AI), read by the AI voice
+    long bgSeed = 0;                           // poetry: seed of the drawn scene (to keep it)
     boolean hadith = false;
     String hBook = "", hText = "", hSrc = "";
     int hNo = 0;
@@ -144,6 +145,7 @@ final class Poem {
                     .put("qtr", new org.json.JSONArray(translations)).put("qfull", fullSurah);
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
                         .put("srcText", sourceText).put("imgQ", new org.json.JSONArray(imageQueries));
+            if (bgSeed != 0) j.put("bgs", String.valueOf(bgSeed));
             if (hadith) j.put("hd", true).put("hb", hBook).put("hn", hNo).put("ht", hText).put("hs", hSrc)
                          .put("qtr", new org.json.JSONArray(translations)).put("htr", new org.json.JSONArray(hTr));
             return j;
@@ -180,6 +182,7 @@ final class Poem {
         p.pieces = j.optString("qp", "");
         org.json.JSONArray qtr = j.optJSONArray("qtr");
         if (qtr != null) for (int i = 0; i < qtr.length(); i++) p.translations.add(qtr.optString(i));
+        try { p.bgSeed = Long.parseLong(j.optString("bgs", "0")); } catch (Exception e) { p.bgSeed = 0; }
         p.hadith = j.optBoolean("hd", false);
         p.hBook = j.optString("hb", "");
         p.hNo = j.optInt("hn", 0);

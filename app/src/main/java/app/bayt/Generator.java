@@ -108,6 +108,8 @@ final class Generator {
         // ---- 2. look + timeline
         String[] fonts = fontList();
         Recipe rc = Recipe.random(c, fonts);
+        rc.poetryLook(c);
+        poem.bgSeed = rc.style == Recipe.SCENE ? rc.seed : 0;
         Random r = new Random(rc.seed);
         Timeline tl = new Timeline();
         List<Double> clipStart = new ArrayList<>();

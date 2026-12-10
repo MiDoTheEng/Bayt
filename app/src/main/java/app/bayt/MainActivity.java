@@ -152,7 +152,7 @@ public class MainActivity extends Activity {
         pick.addView(label("Theme", 13, MUTE));
         String[][] liveThemes = Finder.cached(this, "themes"), liveEras = Finder.cached(this, "eras");
         if (liveThemes == null || liveEras == null) ex.submit(() -> Finder.refreshLists(this));   // menus match the library next time
-        String[] themeNames = liveThemes != null ? liveThemes[0] : Finder.THEMES;
+        String[] themeNames = Finder.THEMES;   // fixed list with the library's slugs (الغزل = النسيب)
         String[] eraNames = liveEras != null ? liveEras[0] : Finder.ERAS;
         Spinner thS = spinner(themeNames, Prefs.s(this, Prefs.P_THEME, themeNames[0]));
         pick.addView(thS);
@@ -189,6 +189,27 @@ public class MainActivity extends Activity {
             });
         }));
         col.addView(pick);
+
+        LinearLayout bgc = card();
+        bgc.addView(label("Background", 13, MUTE));
+        gap(bgc, 8);
+        boolean sceneOn = !Prefs.s(this, Prefs.P_BG, "scene").equals("mix");
+        LinearLayout bgRow = row();
+        bgRow.addView(weight(btn("Poet scene", sceneOn, v -> { Prefs.put(this, Prefs.P_BG, "scene"); showCompose(); })));
+        gapH(bgRow, 8);
+        bgRow.addView(weight(btn("Classic", !sceneOn, v -> { Prefs.put(this, Prefs.P_BG, "mix"); showCompose(); })));
+        bgc.addView(bgRow);
+        gap(bgc, 8);
+        boolean locked = !Prefs.s(this, Prefs.P_BG_LOCK, "").isEmpty();
+        bgc.addView(label(!sceneOn ? "Night sky, parchment, patterns, dunes… a different style every video."
+                : locked ? "🔒 Kept: every poem uses the scene you chose. Unlock it from a video's result screen, or here."
+                : "A drawn desert night — the poet, his horse, mountains, palms, a campfire under the moon. A new one every video; "
+                  + "if you love one, tap “Keep this background” after it's made.", 12, MUTE));
+        if (sceneOn && locked) {
+            gap(bgc, 6);
+            bgc.addView(btn("🔓  Unlock (a new scene every poem)", false, v -> { Prefs.put(this, Prefs.P_BG_LOCK, ""); showCompose(); }));
+        }
+        col.addView(bgc);
         gap(col, 6);
         col.addView(label("Or paste your own", 15, GOLD));
         gap(col, 6);
@@ -1103,6 +1124,18 @@ public class MainActivity extends Activity {
             if (!poem.isQuran() || poem.hadith) {
                 gap(col, 8);
                 col.addView(btn("Don't like how it's read? Record the voice again", false, v -> startGenerate(true)));
+            }
+            if (poem.bgSeed != 0 && !poem.isQuran() && !poem.hadith && !poem.story) {
+                gap(col, 8);
+                String keptSeed = Prefs.s(this, Prefs.P_BG_LOCK, "");
+                boolean kept = keptSeed.equals(String.valueOf(poem.bgSeed));
+                final long seed = poem.bgSeed;
+                col.addView(btn(kept ? "🔓  Unlock the background (a new scene every poem)" : "🔒  Keep this background for every poem", !kept, v -> {
+                    Prefs.put(this, Prefs.P_BG_LOCK, kept ? "" : String.valueOf(seed));
+                    if (!kept) Prefs.put(this, Prefs.P_BG, "scene");
+                    toast(kept ? "Unlocked — every poem gets a new scene." : "Kept — every poem will use this scene.");
+                    showResult(uri, title, desc, sec, fromHistory);
+                }));
             }
             gap(col, 8);
             if (fromHistory && (poem.hadith || poem.story || !poem.isQuran())) {

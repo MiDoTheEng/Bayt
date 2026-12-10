@@ -42,6 +42,8 @@ final class Prefs {
     static final String Q_BG = "qBg";                     // "nature" or "classic"
     static final String MODE = "mode";
     static final String P_USED = "pUsed";                 // Wikisource poems already used
+    static final String P_BG = "pBg";                   // poetry background: "scene" (drawn poet scene) or "mix" (classic styles)
+    static final String P_BG_LOCK = "pBgLock";          // seed of a scene the user kept ("" = a new scene every time)
     static final String P_THEME = "pTheme", P_ERA = "pEra", P_POET = "pPoet", P_COUNT = "pCount";                    // "poetry" or "quran"
     static final String Q_SURAH = "qSurah", Q_FROM = "qFrom", Q_TO = "qTo";
     static final String Q_RECITER = "qReciter";

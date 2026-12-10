@@ -12,6 +12,19 @@ import java.util.Random;
 final class Recipe {
     static final int NIGHT = 0, PARCH = 1, GEO = 2, BOKEH = 3, DUNES = 4, SILK = 5, NSTYLES = 6;
     static final int NATURE = 6;   // real photo (Quran only), not in the random pool
+    static final int SCENE = 7;    // drawn poet scene (poetry), see PoetScene
+
+    /** Poetry: the drawn desert scene (poet, horse, mountains) unless the classic styles are chosen; a kept scene is reused. */
+    void poetryLook(Context c) {
+        if (Prefs.s(c, Prefs.P_BG, "scene").equals("mix")) return;
+        style = SCENE;
+        particles = 0;
+        String lock = Prefs.s(c, Prefs.P_BG_LOCK, "");
+        if (!lock.isEmpty()) try { seed = Long.parseLong(lock); } catch (Exception ignored) { }
+        text = 0xFFF8F1E2;
+        accent = 0xFFE9C47E;
+        textY = 0.40f;
+    }
     static final int A_WIPE = 0, A_FADE = 1, A_SCALE = 2, NANIM = 3;
 
     // {top, bottom, accent, text}

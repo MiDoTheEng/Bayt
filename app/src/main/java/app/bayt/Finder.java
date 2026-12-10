@@ -27,7 +27,11 @@ final class Finder {
     static final String API = "https://api.qafiyah.com/v1";
 
     // shown before the live lists are loaded
-    static final String[] THEMES = {"أي موضوع", "الحكمة", "الغزل", "الفخر", "الرثاء", "المدح", "الوصف", "الزهد", "العتاب", "الهجاء"};
+    // the library's own themes (Qafiyah calls love poetry "النسيب"), with their slugs so they work even before the list loads
+    static final String[] THEMES = {"أي موضوع", "الغزل (النسيب)", "الحكمة", "المديح", "الفخر والحماسة", "الرثاء", "الزهد",
+            "العتاب", "الوصف", "الهجاء", "المتفرقات"};
+    static final String[] THEME_SLUGS = {"", "alnasib", "alhikma", "almadih", "alhamasa", "alritha", "alzuhd",
+            "alitab", "alwasf", "alhija", "almutafarriqat"};
     static final String[] ERAS = {"أي عصر", "العصر الجاهلي", "صدر الإسلام", "العصر الأموي", "العصر العباسي", "الأندلس"};
     // only poets who died long ago (public domain)
     static final String[] POETS = {"أي شاعر", "امرؤ القيس", "عنترة بن شداد", "زهير بن أبي سلمى", "النابغة الذبياني",
@@ -104,6 +108,12 @@ final class Finder {
     /** Library slug for a menu choice (exact name from the live list, or the closest word match). */
     private static String slugFor(Context c, String what, String name) {
         if (name.equals(THEMES[0]) || name.equals(ERAS[0])) return "";
+        if (what.equals("themes")) {
+            for (int i = 1; i < THEMES.length; i++) if (THEMES[i].equals(name)) return THEME_SLUGS[i];
+            if (name.contains("غزل") || name.contains("نسيب")) return "alnasib";
+            if (name.contains("فخر") || name.contains("حماس")) return "alhamasa";
+            if (name.contains("مدح") || name.contains("مديح")) return "almadih";
+        }
         String[][] list = cached(c, what);
         if (list == null) { refreshLists(c); list = cached(c, what); }
         if (list == null) return "";

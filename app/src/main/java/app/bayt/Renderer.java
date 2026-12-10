@@ -177,7 +177,10 @@ final class Renderer {
 
     // ------------------------------------------------------------------ setup
 
+    private PoetScene scene;
+
     private void buildBackground() {
+        if (rc.style == Recipe.SCENE) { scene = new PoetScene(rc.seed, W, H); base = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); return; }
         base = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(base);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -449,6 +452,7 @@ final class Renderer {
 
     private void drawBackground(Canvas c, double t) {
         if (photo != null) { drawPhoto(c, t); return; }
+        if (scene != null) { scene.draw(c, t); return; }
         double T = Math.max(1, tl.total);
         switch (rc.style) {
             case Recipe.PARCH: {
