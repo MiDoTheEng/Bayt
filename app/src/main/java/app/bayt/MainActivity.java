@@ -294,6 +294,9 @@ public class MainActivity extends Activity {
         cv.addView(fullCb);
         cv.addView(label("Whole ayat are added until 59 seconds. If the next ayah is too long, the video stops at a pause inside it "
                 + "(a waqf sign when possible) and the next video starts from that word.", 12, MUTE));
+        gap(cv, 10);
+        TextView lenInfo = label("⏱  Working out the length…", 16, GOLD);
+        cv.addView(lenInfo);
         col.addView(cv);
 
         final int[][] saved = new int[1][];
@@ -313,15 +316,29 @@ public class MainActivity extends Activity {
             }
         };
         load.run();
+        Runnable length = () -> quranLength(lenInfo, Quran.RECITERS[reciter.getSelectedItemPosition()][0],
+                surah.getSelectedItemPosition() + 1, from.getText().toString().trim(), fullCb.isChecked());
         reciter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             boolean first = true;
             @Override public void onItemSelected(android.widget.AdapterView<?> p, View vw, int pos, long id) {
                 if (first) { first = false; return; }
                 Prefs.put(MainActivity.this, Prefs.Q_RECITER, Quran.RECITERS[pos][0]);
                 load.run();
+                length.run();
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
         });
+        surah.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View vw, int pos, long id) { length.run(); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
+        });
+        from.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence x, int a, int b, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { length.run(); }
+        });
+        fullCb.setOnCheckedChangeListener((cbx, on) -> length.run());
+        length.run();
 
         LinearLayout trc = card();
         trc.addView(label("Translation under the ayat (choose up to 2)", 13, MUTE));
@@ -393,6 +410,58 @@ public class MainActivity extends Activity {
         LinearLayout note = card();
         note.addView(label("Post these on your separate Quran channel, not the poetry channel, so the poetry channel's monetization stays safe.", 13, MUTE));
         col.addView(note);
+    }
+
+    private int lengthToken = 0;
+
+    /** Shows how long the video will be before anything is made (Quran.com's timing for this reciter, kept per surah). */
+    private void quranLength(TextView out, String folder, int s, String fromText, boolean full) {
+        final int token = ++lengthToken;
+        int a0;
+        try { a0 = Integer.parseInt(fromText); } catch (Exception e) { a0 = 1; }
+        final int a = Math.max(1, Math.min(Quran.COUNTS[s - 1], a0));
+        out.setText("⏱  Working out the length…");
+        ex.submit(() -> {
+            String msg;
+            try {
+                double[][] r = Quran.ayahSeconds(this, folder, s);
+                double[] d = r[0];
+                boolean exact = r[1][0] == 1;
+                double gap = 0.45, basmala = 5.5;
+                String about = exact ? "" : " (estimated)";
+                if (full) {
+                    double t = 0.15 + 1.2 + (Quran.needsBasmala(s, 1) ? basmala + gap : 0);
+                    for (double x : d) t += x + gap;
+                    msg = "⏱  Whole surah: about " + mmss(t) + about + "\n🎬  Normal YouTube video (landscape 16:9)"
+                            + (t > 15 * 60 ? "\n⚠  Over 15 minutes — too long for the app. Pick a shorter surah." : "");
+                } else {
+                    double t = 0.15 + 1.2 + (Quran.needsBasmala(s, a) ? basmala + gap : 0);
+                    int last = a - 1;
+                    boolean cut = false;
+                    for (int k = a; k <= d.length; k++) {
+                        double add = d[k - 1] + (k > a ? gap : 0);
+                        if (t + add > 59.0) { if (k == a) { cut = true; t = 59; last = a; } break; }
+                        t += add;
+                        last = k;
+                    }
+                    String range = cut ? "part of ayah " + a + " (it's very long)"
+                            : last == a ? "ayah " + a : "ayat " + a + "–" + last;
+                    msg = "⏱  Short: about " + Math.round(Math.min(59, t)) + " seconds" + about + "  ·  " + range
+                            + (last >= d.length && !cut ? "  ·  ends with the surah" : "") + "\n📱  YouTube Short (portrait 9:16)";
+                }
+            } catch (Exception e) {
+                msg = full ? "⏱  Couldn't get the length now (no internet?)  ·  🎬 landscape video"
+                        : "⏱  Up to 59 seconds  ·  📱 YouTube Short";
+            }
+            final String m = msg;
+            ui.post(() -> { if (token == lengthToken) out.setText(m); });
+        });
+    }
+
+    private static String mmss(double sec) {
+        long t = Math.round(sec);
+        return t >= 3600 ? String.format(Locale.US, "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60)
+                : String.format(Locale.US, "%d:%02d min", t / 60, t % 60);
     }
 
     private void showStories() {

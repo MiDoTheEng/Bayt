@@ -180,6 +180,48 @@ final class Quran {
         return -1;
     }
 
+    /**
+     * How long each ayah of a surah takes with this reciter (seconds, index 0 = ayah 1), from Quran.com's timing data —
+     * one small download per surah, kept. [1][0] is 1 when it's this reciter's real timing, 0 when another reciter's
+     * timing is used as an estimate.
+     */
+    static double[][] ayahSeconds(Context c, String folder, int s) throws Exception {
+        int id = qcId(c, folder);
+        boolean exact = id > 0;
+        try { return timings(c, exact ? id : 7, s, exact); }
+        catch (Exception e) { if (!exact) throw e; return timings(c, 7, s, false); }
+    }
+
+    private static double[][] timings(Context c, int id, int s, boolean exact) throws Exception {
+        File dir = new File(c.getFilesDir(), "quran/timing");
+        dir.mkdirs();
+        File f = new File(dir, id + "_" + s + ".json");
+        String body;
+        if (f.exists() && f.length() > 20) body = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        else {
+            body = new String(Net.get("https://api.qurancdn.com/api/qdc/audio/reciters/" + id + "/audio_files?chapter=" + s + "&segments=true",
+                    new HashMap<>()), StandardCharsets.UTF_8);
+            // keep only what we need (the segments are big)
+            org.json.JSONArray vt = new JSONObject(body).getJSONArray("audio_files").getJSONObject(0).getJSONArray("verse_timings");
+            org.json.JSONArray small = new org.json.JSONArray();
+            for (int i = 0; i < vt.length(); i++) {
+                JSONObject v = vt.getJSONObject(i);
+                small.put(new JSONObject().put("k", v.optString("verse_key")).put("d", v.optLong("duration",
+                        v.optLong("timestamp_to") - v.optLong("timestamp_from"))));
+            }
+            body = small.toString();
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
+        }
+        org.json.JSONArray a = new org.json.JSONArray(body);
+        double[] d = new double[COUNTS[s - 1]];
+        for (int i = 0; i < a.length(); i++) {
+            String k = a.getJSONObject(i).optString("k");
+            int ay = Integer.parseInt(k.substring(k.indexOf(':') + 1));
+            if (ay >= 1 && ay <= d.length) d[ay - 1] = a.getJSONObject(i).optLong("d") / 1000.0;
+        }
+        return new double[][]{d, {exact ? 1 : 0}};
+    }
+
     /** The ayah's recording from Quran.com (downloaded once). */
     private static File qcFile(Context c, int id, int s, int a) throws Exception {
         File dir = new File(c.getFilesDir(), "quran/qc" + id);
