@@ -180,7 +180,7 @@ final class Renderer {
     private PoetScene scene;
 
     private void buildBackground() {
-        if (rc.style == Recipe.SCENE) { scene = new PoetScene(rc.seed, W, H); base = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); return; }
+        if (rc.style == Recipe.SCENE) { scene = new PoetScene(rc.seed, W, H); scene.setDuration(tl.total); base = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); return; }
         base = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(base);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);

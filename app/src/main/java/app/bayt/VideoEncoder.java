@@ -45,11 +45,32 @@ final class VideoEncoder {
 
     static VideoEncoder open(File out, AudioTools.Aac audio, boolean wide) throws Exception {
         Exception last = null;
-        int[][] sizes = wide ? new int[][]{{1920, 1080}, {1280, 720}} : new int[][]{{1080, 1920}, {720, 1280}};
+        int[][] sizes = wide ? new int[][]{{2048, 1152}, {1920, 1080}, {1280, 720}} : new int[][]{{1152, 2048}, {1080, 1920}, {720, 1280}};
         for (int[] s : sizes) {
+            if ((s[0] == 1152 || s[0] == 2048) && !supported(s[0], s[1])) continue;   // the 16-aligned size, when the encoder can do it
             try { return new VideoEncoder(out, s[0], s[1], audio); } catch (Exception e) { last = e; }
         }
         throw new Exception("This device's video encoder could not start: " + (last == null ? "" : last.getMessage()));
+    }
+
+    /**
+     * Frame sizes are multiples of 16 first (1152x2048 is exactly 9:16): some hardware encoders pad a 1080-wide
+     * frame to 1088 and leave a strip at the edge of the video. Only sizes the encoder says it supports are tried.
+     */
+    private static boolean supported(int w, int h) {
+        try {
+            for (MediaCodecInfo ci : new android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).getCodecInfos()) {
+                if (!ci.isEncoder()) continue;
+                for (String t : ci.getSupportedTypes()) {
+                    if (!t.equalsIgnoreCase(MediaFormat.MIMETYPE_VIDEO_AVC)) continue;
+                    MediaCodecInfo.VideoCapabilities vc = ci.getCapabilitiesForType(t).getVideoCapabilities();
+                    if (vc != null && vc.isSizeSupported(w, h)) return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            return true;   // can't tell: just try it
+        }
     }
 
     private VideoEncoder(File out, int w, int h, AudioTools.Aac audio) throws Exception {
@@ -58,7 +79,7 @@ final class VideoEncoder {
         this.audio = audio;
         MediaFormat f = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h);
         f.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        f.setInteger(MediaFormat.KEY_BIT_RATE, longVideo ? 3_500_000 : (w >= 1080 ? 10_000_000 : 6_000_000));
+        f.setInteger(MediaFormat.KEY_BIT_RATE, longVideo ? 3_500_000 : (w * h >= 1920 * 1080 ? 12_000_000 : 6_000_000));
         f.setInteger(MediaFormat.KEY_FRAME_RATE, Generator.FPS);
         f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         MediaCodec e = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);

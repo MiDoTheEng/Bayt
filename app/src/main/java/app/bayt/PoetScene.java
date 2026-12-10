@@ -121,9 +121,15 @@ final class PoetScene {
             sand[i] = new float[]{r.nextFloat() * W, groundY - r.nextFloat() * 160 * scale, 8 + r.nextFloat() * 22, r.nextFloat() * 6.28f};
     }
 
+    private double total = 60;
+
+    /** The video's length, so the slow camera drift is spread over it and never runs past the layers' edges. */
+    void setDuration(double seconds) { total = Math.max(5, seconds); }
+
     /** One frame of the scene at time t (seconds). */
     void draw(Canvas c, double t) {
-        float drift = (float) t;
+        float prog = (float) Math.min(1, Math.max(0, t / total));
+        float drift = prog * 24f;   // 0 → 24 "units" across the whole video
         // sky + stars + moon (or a low sun at dawn/sunset)
         c.drawBitmap(sky, 0, 0, null);
         for (float[] s : stars) {
@@ -160,24 +166,28 @@ final class PoetScene {
             c.drawPath(moon, p);
         }
         // mountains move a little less than the foreground (depth)
-        m.setScale(1.04f, 1.04f, W / 2f, H);
-        m.postTranslate(-drift * 1.0f * scale, 0);
+        // layers are a little bigger than the frame and move less than their margin: no edge can ever show
+        m.setScale(1.06f, 1.06f, W / 2f, H);
+        m.postTranslate((12f - drift) * scale, 0);
         c.drawBitmap(hills, m, bmp);
         // campfire light on the sand, behind the figures
         if (fire) {
             float fl = 0.85f + 0.15f * (float) (Math.sin(t * 9.1) * 0.5 + Math.sin(t * 13.7 + 1) * 0.3 + Math.sin(t * 5.3) * 0.2);
             float gr = 150 * scale * fl;
-            p.setShader(new RadialGradient(fireX, groundY - 6 * scale, gr, 0xCCFFB04A, 0x00FF7A1A, Shader.TileMode.CLAMP));
-            c.drawCircle(fireX, groundY - 6 * scale, gr, p);
+            float fx = W / 2f + (fireX - W / 2f) * 1.04f + (6f - drift * 0.5f) * scale;
+            float fy = H + (groundY - 6 * scale - H) * 1.04f;
+            p.setShader(new RadialGradient(fx, fy, gr, 0xCCFFB04A, 0x00FF7A1A, Shader.TileMode.CLAMP));
+            c.drawCircle(fx, fy, gr, p);
             p.setShader(null);
         }
-        m.setScale(1.02f, 1.02f, W / 2f, H);
-        m.postTranslate(-drift * 0.5f * scale, 0);
+        m.setScale(1.04f, 1.04f, W / 2f, H);
+        m.postTranslate((6f - drift * 0.5f) * scale, 0);
         c.drawBitmap(front, m, bmp);
         if (fire) {
             for (int k = 0; k < 3; k++) {
                 float hgt = (46 + 22 * (float) Math.sin(t * (7 + k * 2.3) + k * 2)) * scale * (k == 1 ? 1.25f : 0.8f);
-                float w = (14 - k * 2) * scale, x = fireX + (k - 1) * 10 * scale - drift * 0.5f * scale, y = groundY + 2 * scale;
+                float w = (14 - k * 2) * scale, x = W / 2f + (fireX - W / 2f) * 1.04f + (6f - drift * 0.5f) * scale + (k - 1) * 10 * scale,
+                        y = H + (groundY + 2 * scale - H) * 1.04f;
                 Path f = new Path();
                 f.moveTo(x - w, y);
                 f.quadTo(x - w * 0.6f, y - hgt * 0.6f, x + (float) Math.sin(t * 6 + k) * 4 * scale, y - hgt);
