@@ -18,6 +18,8 @@ final class Prefs {
     static final String HANDLE = "handle";
     static final String Q_HANDLE = "qHandle";
     static final String T_HANDLE = "tHandle";
+    static final String QT_USED = "qtUsed";
+    static final String QT_TOPIC = "qtTopic";             // recent Arabic quotes already made (so none repeats)
     static final String S_HANDLE = "sHandle";             // handle shown on story videos
     static final String S_LANG = "sLang";                 // "en" or "ar"
     static final String S_REMIND = "sRemind";             // "yes" = daily reminder

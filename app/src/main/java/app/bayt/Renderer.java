@@ -327,6 +327,7 @@ final class Renderer {
             if (s.type == Timeline.VERSE) drawVerse(c, s, t, alpha);
             else if (s.type == Timeline.HOOK) drawHook(c, s, t, alpha);
             else if (s.type == Timeline.STORY) drawStory(c, s, t, alpha);
+            else if (s.type == Timeline.QUOTE) drawQuote(c, s, t);
             else drawMeaning(c, s, t, alpha);
         }
         drawHandle(c, t);
@@ -707,8 +708,39 @@ final class Renderer {
         drawText(c, l, top + label.getHeight() + 24, alpha, Util.clamp(rv - 0.15), Recipe.A_FADE);
     }
 
+    // ---------------- Arabic quote: the words, then who said them, over the photo
+
+    private final Paint quoteShade = new Paint();
+
+    private void drawQuote(Canvas c, Timeline.Seg s, double t) {
+        String q = poem.qText;
+        int words = q.split("\\s+").length;
+        float size = (words <= 10 ? 70 : words <= 18 ? 60 : words <= 26 ? 52 : 46) * fontScale;
+        float width = wide ? W * 0.6f : MAX_W;
+        StaticLayout lq = layout(q, verseTf, size, rc.text, width, 1.45f);
+        StaticLayout ln = layout("— " + poem.qPerson, bodyTf, 44 * fontScale, rc.accent, width, 1.1f);
+        StaticLayout li = poem.qInfo.isEmpty() ? null : layout(poem.qInfo, bodyTf, 30 * fontScale, (rc.text & 0x00FFFFFF) | 0xCC000000, width, 1.1f);
+        float mark = 110 * fontScale;
+        float block = mark + lq.getHeight() + 46 + ln.getHeight() + (li == null ? 0 : 14 + li.getHeight());
+        float top = H * (wide ? 0.5f : 0.46f) - block / 2f;
+        float fadeOut = 1f - Util.ease((t - (tl.total - 0.9)) / 0.8);
+        // a soft dark band so the words read on any photo
+        float a0 = Util.ease(t / 0.8) * fadeOut;
+        quoteShade.setShader(new android.graphics.LinearGradient(0, top - 160, 0, top + block + 160,
+                new int[]{0x00000000, 0x8C000000, 0x8C000000, 0x00000000}, new float[]{0f, 0.25f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+        quoteShade.setAlpha((int) (255 * a0));
+        c.drawRect(0, top - 160, W, top + block + 160, quoteShade);
+        // the quote mark, the quote (rises in), then the name a moment later
+        StaticLayout qm = layout("❝", verseTf, mark * 0.9f, rc.accent, width, 1f);
+        drawText(c, qm, top, 0.8f * fadeOut, (float) Math.min(1, t / 0.6), Recipe.A_FADE);
+        drawText(c, lq, top + mark, fadeOut, (float) Math.min(1, (t - 0.2) / 1.1), rc.anim == Recipe.A_SCALE ? Recipe.A_SCALE : Recipe.A_FADE);
+        float y = top + mark + lq.getHeight() + 46;
+        drawText(c, ln, y, fadeOut, (float) Math.min(1, (t - 1.4) / 0.8), Recipe.A_FADE);
+        if (li != null) drawText(c, li, y + ln.getHeight() + 14, fadeOut, (float) Math.min(1, (t - 1.8) / 0.8), Recipe.A_FADE);
+    }
+
     private void drawHeader(Canvas c, double t) {
-        if (poem.poet.isEmpty()) return;
+        if (poem.poet.isEmpty() || poem.quote) return;
         float a = 1f;
         StaticLayout name = layout(poem.poet, verseTf, 50 * fontScale, rc.accent, MAX_W, 1.1f);
         float top = wide ? H * 0.07f : H * 0.155f;

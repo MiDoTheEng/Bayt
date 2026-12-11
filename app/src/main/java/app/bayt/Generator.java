@@ -63,6 +63,7 @@ final class Generator {
     private Result runInner() throws Exception {
         if (poem.story) return runStory();
         if (poem.hadith) return runHadith();
+        if (poem.quote) return runQuote();
         if (poem.isQuran()) return runQuran();
         // ---- 1. voice
         final boolean silent = silentPref();
@@ -510,6 +511,42 @@ final class Generator {
             t += (double) x.length / AudioTools.SR + GAP;
         }
         return t;
+    }
+
+    /** An Arabic quote: only the quote and who said it, over a calm photo. No voice. */
+    private Result runQuote() throws Exception {
+        poem.verses.clear();
+        poem.verses.add(new Poem.Verse(poem.qText, ""));
+        Recipe rc = Recipe.random(c, fontList());
+        if (rc.anim == Recipe.A_WIPE) rc.anim = Recipe.A_FADE;
+        rc.particles = 0;
+        status("Finding a calm photo…", 0.02f);
+        try {
+            naturePhoto = Nature.fetch(c, new Random(rc.seed));
+            rc.style = Recipe.NATURE;
+            rc.text = 0xFFFFFFFF;
+            rc.accent = 0xFFF3D9A4;
+            poem.description = poem.description.replaceAll("\\n\\nالصورة:.*$", "");
+            if (!naturePhoto.photographer.isEmpty()) poem.description += "\n\nالصورة: " + naturePhoto.photographer;
+        } catch (Exception e) {
+            naturePhoto = null;   // a drawn classic background instead
+        }
+        // long enough to read it calmly (twice), never shorter than 9 s
+        int words = poem.qText.split("\\s+").length;
+        double total = Math.max(9.0, Math.min(30.0, 4.5 + words * 0.6));
+        Timeline tl = new Timeline();
+        Timeline.Seg sg = new Timeline.Seg();
+        sg.type = Timeline.QUOTE;
+        sg.index = 0;
+        sg.start = 0;
+        sg.end = total - 0.6;
+        sg.split = sg.end;
+        tl.segs.add(sg);
+        tl.finish(total);
+        float[] mix = new float[(int) (total * AudioTools.SR)];   // silent
+        Result r = produce(rc, tl, mix, "none", Prefs.s(c, Prefs.S_HANDLE));
+        Quotes.markUsed(c, poem);
+        return r;
     }
 
     /**

@@ -35,7 +35,20 @@ final class Gem {
         return (String) call(c, prompt, temp, fast, false, null);
     }
 
+    /** JSON answer checked against Google Search (for facts like who really said a quote). */
+    static JSONObject jsonSearched(Context c, String prompt, double temp) throws Exception {
+        String t = (String) call(c, prompt, temp, false, false, null, true);
+        int a = t.indexOf('{'), b = t.lastIndexOf('}');
+        if (a < 0 || b <= a) throw new Exception("Gemini's answer could not be read. Try again.");
+        try { return new JSONObject(t.substring(a, b + 1)); }
+        catch (org.json.JSONException e) { throw new Exception("Gemini's answer could not be read. Try again."); }
+    }
+
     private static Object call(Context c, String prompt, double temp, boolean fast, boolean asJson, JSONObject media) throws Exception {
+        return call(c, prompt, temp, fast, asJson, media, false);
+    }
+
+    private static Object call(Context c, String prompt, double temp, boolean fast, boolean asJson, JSONObject media, boolean search) throws Exception {
         String key = Prefs.s(c, Prefs.GEM_KEY);
         if (key.isEmpty()) throw new Exception("Add your Gemini API key in Settings first.");
         LinkedHashSet<String> models = new LinkedHashSet<>();
@@ -59,6 +72,7 @@ final class Gem {
                         .put("parts", media == null ? new JSONArray().put(new JSONObject().put("text", prompt))
                                 : new JSONArray().put(media).put(new JSONObject().put("text", prompt)))))
                     .put("generationConfig", gc);
+                if (search) req.put("tools", new JSONArray().put(new JSONObject().put("google_search", new JSONObject())));
                 try {
                 // short timeouts and at most one quick retry, then the next model — never long silent waits
                 boolean retried = false;

@@ -274,7 +274,7 @@ public class MainActivity extends Activity {
 
     static String kindOf(Poem p) {
         if (p == null) return "poetry";
-        if (p.story) return "stories";
+        if (p.story || p.quote) return "stories";
         if (p.hadith) return "hadith";
         return p.isQuran() ? "quran" : "poetry";
     }
@@ -490,17 +490,18 @@ public class MainActivity extends Activity {
         LinearLayout col = page("Bayt  ·  بيت", true);
         col.addView(modeSwitch("stories"));
         gap(col, 12);
-        col.addView(label("Strange events that really happened — a new one every day. Written only from the Wikipedia "
-                + "article, nothing invented, and you review it first.", 14, MUTE));
+        boolean isAr = Prefs.s(this, Prefs.S_LANG, "en").equals("ar");
+        col.addView(label(isAr ? "Arabic quotes by famous Arabs of every era — real sayings, checked for who really said them. "
+                + "The video is just the quote over a calm photo." : "Strange events that really happened — a new one every day. "
+                + "Written only from the Wikipedia article, nothing invented, and you review it first.", 14, MUTE));
         gap(col, 14);
 
-        boolean isAr = Prefs.s(this, Prefs.S_LANG, "en").equals("ar");
         LinearLayout lc = card();
         lc.addView(label("Language", 13, MUTE));
         gap(lc, 8);
         LinearLayout seg = row();
         Button enB = btn("English", !isAr, v -> { Prefs.put(this, Prefs.S_LANG, "en"); showStories(); });
-        Button arB = btn("العربية", isAr, v -> { Prefs.put(this, Prefs.S_LANG, "ar"); showStories(); });
+        Button arB = btn("مقولات عربية", isAr, v -> { Prefs.put(this, Prefs.S_LANG, "ar"); showStories(); });
         enB.setTextSize(15);
         arB.setTextSize(17);
         arB.setTypeface(arabic);
@@ -509,17 +510,51 @@ public class MainActivity extends Activity {
         seg.addView(weight(arB));
         lc.addView(seg);
         gap(lc, 10);
-        TextView hint = label(isAr ? "قصص عربية: أحداث غريبة حقيقية من التاريخ والعالم العربي، من ويكيبيديا العربية."
-                : "Strange events from around the world, from Wikipedia's list of unusual articles.", isAr ? 15 : 13, MUTE, isAr ? arabic : null);
+        TextView hint = label(isAr ? "مقولات لمشاهير العرب من كل العصور: من الجاهلية وصدر الإسلام إلى العصر العباسي والأندلس وحتى العصر الحديث."
+                : "Strange stories (English), from Wikipedia's list of unusual articles.", isAr ? 15 : 13, MUTE, isAr ? arabic : null);
         if (isAr) { hint.setGravity(Gravity.RIGHT); hint.setTextDirection(View.TEXT_DIRECTION_RTL); }
         lc.addView(hint);
         col.addView(lc);
         gap(col, 12);
 
-        col.addView(btn("Today's strange story", true, v -> runStoryPick(true)));
-        gap(col, 8);
-        col.addView(btn("Another story", false, v -> runStoryPick(false)));
-        gap(col, 8);
+        if (isAr) {
+            LinearLayout qc = card();
+            qc.addView(label("Topic or person (optional) — e.g. الصبر، الصداقة، جبران خليل جبران", 13, MUTE));
+            EditText topic = field("اتركه فارغًا لمقولات متنوعة", true, 1);
+            topic.setText(Prefs.s(this, Prefs.QT_TOPIC, ""));
+            qc.addView(topic);
+            col.addView(qc);
+            gap(col, 8);
+            col.addView(btn("Find 3 quotes", true, v -> {
+                Prefs.put(this, Prefs.QT_TOPIC, topic.getText().toString().trim());
+                runQuoteFind(topic.getText().toString().trim());
+            }));
+            gap(col, 8);
+            if (lastQuotes != null) {
+                for (Quotes.Cand q : lastQuotes) {
+                    LinearLayout k = card();
+                    TextView qt = label("«" + q.quote + "»", 20, TXT, arabic);
+                    qt.setGravity(Gravity.RIGHT);
+                    qt.setTextDirection(View.TEXT_DIRECTION_RTL);
+                    qt.setLineSpacing(0, 1.3f);
+                    k.addView(qt);
+                    TextView who = label("— " + q.person + (q.era.isEmpty() ? "" : "  ·  " + q.era)
+                            + (q.source.isEmpty() ? "" : "\n" + q.source), 15, GOLD, arabic);
+                    who.setGravity(Gravity.RIGHT);
+                    who.setTextDirection(View.TEXT_DIRECTION_RTL);
+                    k.addView(who);
+                    gap(k, 8);
+                    k.addView(btn("Make the video", true, vv -> { poem = Quotes.toPoem(q); startGenerate(); }));
+                    col.addView(k);
+                }
+                gap(col, 8);
+            }
+        } else {
+            col.addView(btn("Today's strange story", true, v -> runStoryPick(true)));
+            gap(col, 8);
+            col.addView(btn("Another story", false, v -> runStoryPick(false)));
+            gap(col, 8);
+        }
         col.addView(btn("History", false, v -> showLibrary("stories")));
         gap(col, 12);
 
@@ -552,6 +587,21 @@ public class MainActivity extends Activity {
             @Override public void onNothingSelected(android.widget.AdapterView<?> p) { }
         });
         col.addView(rm);
+    }
+
+    private List<Quotes.Cand> lastQuotes;
+
+    private void runQuoteFind(String topic) {
+        if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) { toast("Add your Gemini key in Settings first."); showSettings(); return; }
+        showBusy("Finding 3 real Arabic quotes and checking who said them…");
+        ex.submit(() -> {
+            try {
+                List<Quotes.Cand> q = Quotes.find(this, topic);
+                ui.post(() -> { lastQuotes = q; showStories(); });
+            } catch (Exception e) {
+                ui.post(() -> { showStories(); error(e); });
+            }
+        });
     }
 
     private void runStoryPick(boolean today) {
@@ -1054,6 +1104,7 @@ public class MainActivity extends Activity {
     /** Where to return after a cancelled or failed video. */
     private void back() {
         if (poem != null && poem.story) showStoryReview();
+        else if (poem != null && poem.quote) showCompose();
         else if (poem != null && poem.hadith) showHadithReview();
         else if (poem != null && poem.isQuran()) showCompose();
         else showReview();
@@ -1120,8 +1171,9 @@ public class MainActivity extends Activity {
         col.addView(cap);
 
         if (poem != null && poem.checked && !poem.verses.isEmpty()) {
-            col.addView(btn(fromHistory ? "Make it again (new look)" : "Another look (same voice, free)", false, v -> startGenerate()));
-            if (!poem.isQuran() || poem.hadith) {
+            col.addView(btn(poem.quote ? "Another look (new photo and font)" : fromHistory ? "Make it again (new look)" : "Another look (same voice, free)",
+                    false, v -> startGenerate()));
+            if ((!poem.isQuran() || poem.hadith) && !poem.quote) {
                 gap(col, 8);
                 col.addView(btn("Don't like how it's read? Record the voice again", false, v -> startGenerate(true)));
             }
@@ -1138,7 +1190,7 @@ public class MainActivity extends Activity {
                 }));
             }
             gap(col, 8);
-            if (fromHistory && (poem.hadith || poem.story || !poem.isQuran())) {
+            if (fromHistory && !poem.quote && (poem.hadith || poem.story || !poem.isQuran())) {
                 col.addView(btn(poem.story ? "Edit the story and captions" : poem.hadith ? "Listen again and edit the captions" : "Edit the poem and captions", false,
                         v -> { if (poem.story) showStoryReview(); else if (poem.hadith) showHadithReview(); else showReview(); }));
                 gap(col, 8);
@@ -1171,7 +1223,7 @@ public class MainActivity extends Activity {
     private static String entryKind(JSONObject e) {
         JSONObject pj = e.optJSONObject("poem");
         if (pj == null) return "poetry";
-        if (pj.optBoolean("sty", false)) return "stories";
+        if (pj.optBoolean("sty", false) || pj.optBoolean("qt", false)) return "stories";
         if (pj.optBoolean("hd", false)) return "hadith";
         if (pj.optBoolean("tf", false)) return "tafsir";
         return pj.optInt("qs", 0) > 0 ? "quran" : "poetry";

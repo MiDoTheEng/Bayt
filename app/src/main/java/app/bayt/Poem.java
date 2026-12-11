@@ -31,7 +31,9 @@ final class Poem {
     boolean isQuran() { return quranSurah > 0; }
 
     // Hadith videos: exact diacritized text from the collection (never AI), read by the AI voice
-    long bgSeed = 0;                           // poetry: seed of the drawn scene (to keep it)
+    long bgSeed = 0;
+    boolean quote = false;                     // Arabic quote video: just the quote over a photo
+    String qText = "", qPerson = "", qInfo = "";                           // poetry: seed of the drawn scene (to keep it)
     boolean hadith = false;
     String hBook = "", hText = "", hSrc = "";
     int hNo = 0;
@@ -110,6 +112,7 @@ final class Poem {
     String id() {
         if (story) return "s" + Util.sha1(sourceTitle).substring(0, 12);
         if (hadith) return "h" + hBook + "_" + hNo;
+        if (quote) return "qt" + Util.sha1(qPerson + qText).substring(0, 12);
         if (isQuran()) return "q" + quranSurah + "_" + quranFrom + "_" + quranTo;
         return Util.sha1(textKey()).substring(0, 16);
     }
@@ -146,6 +149,7 @@ final class Poem {
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
                         .put("srcText", sourceText).put("imgQ", new org.json.JSONArray(imageQueries));
             if (bgSeed != 0) j.put("bgs", String.valueOf(bgSeed));
+            if (quote) j.put("qt", true).put("qtx", qText).put("qtp", qPerson).put("qti", qInfo).put("lang", lang);
             if (hadith) j.put("hd", true).put("hb", hBook).put("hn", hNo).put("ht", hText).put("hs", hSrc)
                          .put("qtr", new org.json.JSONArray(translations)).put("htr", new org.json.JSONArray(hTr));
             return j;
@@ -183,6 +187,11 @@ final class Poem {
         org.json.JSONArray qtr = j.optJSONArray("qtr");
         if (qtr != null) for (int i = 0; i < qtr.length(); i++) p.translations.add(qtr.optString(i));
         try { p.bgSeed = Long.parseLong(j.optString("bgs", "0")); } catch (Exception e) { p.bgSeed = 0; }
+        p.quote = j.optBoolean("qt", false);
+        p.qText = j.optString("qtx", "");
+        p.qPerson = j.optString("qtp", "");
+        p.qInfo = j.optString("qti", "");
+        if (p.quote) p.lang = j.optString("lang", "ar");
         p.hadith = j.optBoolean("hd", false);
         p.hBook = j.optString("hb", "");
         p.hNo = j.optInt("hn", 0);
