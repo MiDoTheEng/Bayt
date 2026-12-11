@@ -302,10 +302,23 @@ public class MainActivity extends Activity {
         Spinner surah = spinner(names, "");
         cv.addView(surah);
         gap(cv, 10);
-        cv.addView(label("Start from ayah", 13, MUTE));
+        LinearLayout ft = row();
+        LinearLayout fc = new LinearLayout(this);
+        fc.setOrientation(LinearLayout.VERTICAL);
+        fc.addView(label("From ayah", 13, MUTE));
         EditText from = field("1", false, 1);
         from.setInputType(InputType.TYPE_CLASS_NUMBER);
-        cv.addView(from);
+        fc.addView(from);
+        LinearLayout tc = new LinearLayout(this);
+        tc.setOrientation(LinearLayout.VERTICAL);
+        tc.addView(label("To ayah (optional)", 13, MUTE));
+        EditText to = field("—", false, 1);
+        to.setInputType(InputType.TYPE_CLASS_NUMBER);
+        tc.addView(to);
+        ft.addView(weight(fc));
+        gapH(ft, 10);
+        ft.addView(weight(tc));
+        cv.addView(ft);
         gap(cv, 6);
         TextView where = label("", 13, GOLD, arabic);
         cv.addView(where);
@@ -313,8 +326,9 @@ public class MainActivity extends Activity {
         fullCb.setText("Whole surah — a normal landscape YouTube video (16:9), not a Short; scenery changes as it goes");
         fullCb.setTextColor(TXT);
         cv.addView(fullCb);
-        cv.addView(label("Whole ayat are added until 59 seconds. If the next ayah is too long, the video stops at a pause inside it "
-                + "(a waqf sign when possible) and the next video starts from that word.", 12, MUTE));
+        cv.addView(label("Leave “To ayah” empty: whole ayat are added until 59 seconds (a Short). If the next ayah is too long, the video "
+                + "stops at a pause inside it and the next video starts from there. Fill it in: exactly those ayat, whatever the "
+                + "length — over 3 minutes it becomes a normal landscape video.", 12, MUTE));
         gap(cv, 10);
         TextView lenInfo = label("⏱  Working out the length…", 16, GOLD);
         cv.addView(lenInfo);
@@ -338,7 +352,7 @@ public class MainActivity extends Activity {
         };
         load.run();
         Runnable length = () -> quranLength(lenInfo, Quran.RECITERS[reciter.getSelectedItemPosition()][0],
-                surah.getSelectedItemPosition() + 1, from.getText().toString().trim(), fullCb.isChecked());
+                surah.getSelectedItemPosition() + 1, from.getText().toString().trim(), to.getText().toString().trim(), fullCb.isChecked());
         reciter.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
             boolean first = true;
             @Override public void onItemSelected(android.widget.AdapterView<?> p, View vw, int pos, long id) {
@@ -359,6 +373,11 @@ public class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable e) { length.run(); }
         });
         fullCb.setOnCheckedChangeListener((cbx, on) -> length.run());
+        to.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence x, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence x, int a, int b, int d) { }
+            @Override public void afterTextChanged(android.text.Editable e) { length.run(); }
+        });
         length.run();
 
         LinearLayout trc = card();
@@ -414,6 +433,18 @@ public class MainActivity extends Activity {
                 startGenerate();
                 return;
             }
+            String toText = to.getText().toString().trim();
+            if (!toText.isEmpty()) {   // an exact range: every ayah from..to, no 59-second limit
+                int b;
+                try { b = Integer.parseInt(toText); } catch (Exception e) { toast("Check the last ayah number."); return; }
+                if (b < a || b > max) { toast("“To ayah” must be between " + a + " and " + max + "."); return; }
+                poem = Quran.spec(s, a, b);
+                poem.reciter = folder;
+                poem.rangeTo = b;
+                for (String e : Prefs.s(this, Prefs.Q_TR, "").split(",")) if (!e.isEmpty()) poem.translations.add(e);
+                startGenerate();
+                return;
+            }
             poem = Quran.spec(s, a, a);
             poem.reciter = folder;
             for (String e : Prefs.s(this, Prefs.Q_TR, "").split(",")) if (!e.isEmpty()) poem.translations.add(e);
@@ -436,11 +467,14 @@ public class MainActivity extends Activity {
     private int lengthToken = 0;
 
     /** Shows how long the video will be before anything is made (Quran.com's timing for this reciter, kept per surah). */
-    private void quranLength(TextView out, String folder, int s, String fromText, boolean full) {
+    private void quranLength(TextView out, String folder, int s, String fromText, String toText, boolean full) {
         final int token = ++lengthToken;
         int a0;
         try { a0 = Integer.parseInt(fromText); } catch (Exception e) { a0 = 1; }
         final int a = Math.max(1, Math.min(Quran.COUNTS[s - 1], a0));
+        int b0 = 0;
+        try { b0 = Integer.parseInt(toText); } catch (Exception ignored) { }
+        final int b = b0;
         out.setText("⏱  Working out the length…");
         ex.submit(() -> {
             String msg;
@@ -450,7 +484,17 @@ public class MainActivity extends Activity {
                 boolean exact = r[1][0] == 1;
                 double gap = 0.45, basmala = 5.5;
                 String about = exact ? "" : " (estimated)";
-                if (full) {
+                if (!full && b > 0) {
+                    if (b < a || b > d.length) msg = "⏱  “To ayah” must be between " + a + " and " + d.length + ".";
+                    else {
+                        double t = 0.15 + 1.2 + (Quran.needsBasmala(s, a) ? basmala + gap : 0);
+                        for (int k = a; k <= b; k++) t += d[k - 1] + gap;
+                        msg = "⏱  Ayat " + a + "–" + b + ": about " + (t < 60 ? Math.round(t) + " seconds" : mmss(t)) + about
+                                + (t > 180 ? "\n🎬  Normal YouTube video (landscape 16:9)" : t > 60 ? "\n📱  YouTube Short (portrait 9:16) — over a minute"
+                                : "\n📱  YouTube Short (portrait 9:16)")
+                                + (t > 15 * 60 ? "\n⚠  Over 15 minutes — too long for the app. Choose fewer ayat." : "");
+                    }
+                } else if (full) {
                     double t = 0.15 + 1.2 + (Quran.needsBasmala(s, 1) ? basmala + gap : 0);
                     for (double x : d) t += x + gap;
                     msg = "⏱  Whole surah: about " + mmss(t) + about + "\n🎬  Normal YouTube video (landscape 16:9)"

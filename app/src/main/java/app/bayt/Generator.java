@@ -276,12 +276,18 @@ final class Generator {
         poem.verses.clear();
         String folder = poem.reciter.isEmpty() ? Quran.RECITERS[0][0] : poem.reciter;
         List<Piece> pieces = new ArrayList<>();
-        boolean fresh = poem.pieces.isEmpty() && !poem.fullSurah;
+        boolean ranged = !poem.fullSurah && poem.rangeTo > 0;
+        boolean fresh = poem.pieces.isEmpty() && !poem.fullSurah && !ranged;
         if (poem.fullSurah) {   // the whole surah, every ayah, no time limit (up to FULL_MAX)
             int s = poem.quranSurah;
             if (Quran.needsBasmala(s, 1)) { Piece b = new Piece(); b.s = s; b.a = 1; b.w1 = -1; b.t1 = -1; b.basmala = true; pieces.add(b); }
             for (int a = 1; a <= Quran.COUNTS[s - 1]; a++) { Piece p = new Piece(); p.s = s; p.a = a; p.w1 = -1; p.t1 = -1; pieces.add(p); }
             Quran.describe(poem, s, 1, s, Quran.COUNTS[s - 1], false);
+        } else if (ranged) {   // exactly the ayat asked for, whatever the length
+            int s = poem.quranSurah, a0 = poem.quranFrom, a1 = Math.min(poem.rangeTo, Quran.COUNTS[s - 1]);
+            if (Quran.needsBasmala(s, a0)) { Piece b = new Piece(); b.s = s; b.a = 1; b.w1 = -1; b.t1 = -1; b.basmala = true; pieces.add(b); }
+            for (int a = a0; a <= a1; a++) { Piece p = new Piece(); p.s = s; p.a = a; p.w1 = -1; p.t1 = -1; pieces.add(p); }
+            Quran.describe(poem, s, a0, s, a1, false);
         } else if (fresh) {
             pieces = plan(folder);
             JSONArray arr = new JSONArray();
@@ -297,11 +303,12 @@ final class Generator {
         List<Double> starts = new ArrayList<>();
         double t = addPieces(folder, pieces, tl, placed, starts, LEAD, 0.12f, 0.32f);
         poem.description = poem.description.replaceAll("\\nالتلاوة:.*", "") + "\n" + Quran.credit(c, folder);
-        double total = poem.fullSurah ? t - GAP + TAIL : Math.min(QURAN_MAX, t - GAP + TAIL);
-        if (poem.fullSurah) {
-            if (total > FULL_MAX)
-                throw new Exception("This surah is " + Math.round(total / 60) + " minutes with this reciter. Whole-surah videos can be up to "
-                        + (int) (FULL_MAX / 60) + " minutes for now — choose a shorter surah.");
+        boolean longOk = poem.fullSurah || ranged;
+        double total = longOk ? t - GAP + TAIL : Math.min(QURAN_MAX, t - GAP + TAIL);
+        if (longOk && total > FULL_MAX)
+            throw new Exception("This is " + Math.round(total / 60) + " minutes with this reciter. Videos can be up to "
+                    + (int) (FULL_MAX / 60) + " minutes for now — choose fewer ayat.");
+        if (poem.fullSurah || (ranged && total > 180)) {
             // a new nature scene every ~40 seconds
             if (naturePhoto != null || Prefs.s(c, Prefs.Q_BG, "nature").equals("nature")) {
                 int want = (int) Math.max(2, Math.min(16, Math.round(total / 40)));
@@ -316,7 +323,7 @@ final class Generator {
                 if (g.size() > 1) storyPhotos = g;
             }
         }
-        VideoEncoder.longVideo = poem.fullSurah;
+        VideoEncoder.longVideo = poem.fullSurah || total > 180;
         Result r;
         try {
             r = finishQuran(rc, tl, placed, starts, total, Prefs.s(c, Prefs.Q_HANDLE));
@@ -324,6 +331,8 @@ final class Generator {
             VideoEncoder.longVideo = false;
         }
         if (fresh && nextPos != null) Quran.savePosition(c, folder, nextPos[0], nextPos[1], nextPos[2], nextPos[3]);
+        if (ranged && poem.rangeTo < Quran.COUNTS[poem.quranSurah - 1])   // the next video continues after the range
+            Quran.savePosition(c, folder, poem.quranSurah, poem.rangeTo + 1, 0, 0);
         return r;
     }
 
@@ -722,7 +731,7 @@ final class Generator {
 
     private Result finishQuran(Recipe rc, Timeline tl, List<float[]> placed, List<Double> starts, double totalSec, String handle)
             throws Exception {
-        if (totalSec > MAX_SECONDS && !poem.fullSurah)
+        if (totalSec > MAX_SECONDS && !poem.fullSurah && poem.rangeTo <= 0)
             throw new Exception("This would be " + (int) totalSec + " seconds — too long for a Short (max about 3 minutes). Choose fewer ayat.");
         tl.finish(totalSec);
         checkCancel();
