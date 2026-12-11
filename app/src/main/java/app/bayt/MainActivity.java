@@ -1593,10 +1593,26 @@ public class MainActivity extends Activity {
         return label(txt, 13, color);
     }
 
+    private ScrollView curScroll;
+    private String curScreen = "";
+
     private LinearLayout page(String title, boolean settingsButton) {
+        // refreshing the same screen (next photo, a choice…) keeps the scroll position instead of jumping to the top
+        final int keepY = curScroll != null && curScreen.equals(screen) ? curScroll.getScrollY() : 0;
+        curScreen = screen;
         root.removeAllViews();
         ScrollView sv = new ScrollView(this);
+        curScroll = sv;
         sv.setFillViewport(true);
+        if (keepY > 0) sv.getViewTreeObserver().addOnGlobalLayoutListener(new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+            int tries = 0;
+            @Override public void onGlobalLayout() {
+                if (sv.getChildAt(0) != null && sv.getChildAt(0).getHeight() > 0) {
+                    sv.scrollTo(0, keepY);
+                    if (++tries >= 2) sv.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                }
+            }
+        });
         LinearLayout outer = new LinearLayout(this);
         outer.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout col = new LinearLayout(this);
