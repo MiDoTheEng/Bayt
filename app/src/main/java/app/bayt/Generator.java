@@ -529,17 +529,21 @@ final class Generator {
         Recipe rc = Recipe.random(c, fontList());
         if (rc.anim == Recipe.A_WIPE) rc.anim = Recipe.A_FADE;
         rc.particles = 0;
-        status("Finding a calm photo…", 0.02f);
-        try {
-            naturePhoto = Nature.fetch(c, new Random(rc.seed));
+        naturePhoto = null;
+        poem.description = poem.description.replaceAll("(?s)\\n\\nالصورة:.*$", "");
+        if (poem.qPick >= 0 && poem.qPick < poem.qCands.size()) {   // the photo chosen on the review screen
+            status("Loading the photo…", 0.02f);
+            ImageFinder.Cand cd = poem.qCands.get(poem.qPick);
+            java.io.File f = ImageFinder.fetch(c, cd);
+            android.graphics.Bitmap bm = f == null ? null : Nature.load(f);
+            if (bm == null) throw new Exception("Couldn't load the chosen photo. Pick another one (Next photo) and try again.");
+            naturePhoto = new Nature.Photo();
+            naturePhoto.bitmap = bm;
             rc.style = Recipe.NATURE;
             rc.text = 0xFFFFFFFF;
             rc.accent = 0xFFF3D9A4;
-            poem.description = poem.description.replaceAll("\\n\\nالصورة:.*$", "");
-            if (!naturePhoto.photographer.isEmpty()) poem.description += "\n\nالصورة: " + naturePhoto.photographer;
-        } catch (Exception e) {
-            naturePhoto = null;   // a drawn classic background instead
-        }
+            poem.description += "\n\nالصورة: " + cd.credit;
+        }   // else: a drawn background (the recipe's own style)
         // long enough to read it calmly (twice), never shorter than 9 s
         int words = poem.qText.split("\\s+").length;
         double total = Math.max(9.0, Math.min(30.0, 4.5 + words * 0.6));

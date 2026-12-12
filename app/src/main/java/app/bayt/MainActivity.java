@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
         if (screen.equals("progress")) return;
         if (screen.equals("compose")) super.onBackPressed();
         else if (screen.equals("result-history")) showLibrary(libraryKind);
-        else if (screen.equals("hadith-review") || screen.equals("story-review")) showCompose();
+        else if (screen.equals("hadith-review") || screen.equals("story-review") || screen.equals("quote-review")) showCompose();
         else if (screen.equals("settings") || screen.equals("library") || screen.equals("review")) showCompose();
         else showCompose();
     }
@@ -588,7 +588,7 @@ public class MainActivity extends Activity {
                     who.setTextDirection(View.TEXT_DIRECTION_RTL);
                     k.addView(who);
                     gap(k, 8);
-                    k.addView(btn("Make the video", true, vv -> { poem = Quotes.toPoem(q); startGenerate(); }));
+                    k.addView(btn("Choose the photo", true, vv -> openQuote(q)));
                     col.addView(k);
                 }
                 gap(col, 8);
@@ -634,6 +634,221 @@ public class MainActivity extends Activity {
     }
 
     private List<Quotes.Cand> lastQuotes;
+
+    /** Like Reel: find photos that match the quote (portrait, art of the era, the mood), then review. */
+    private void openQuote(Quotes.Cand q) {
+        poem = Quotes.toPoem(q);
+        final Poem p = poem;
+        showBusy("Finding free photos that match the quote…");
+        ex.submit(() -> {
+            List<ImageFinder.Cand> cands = new ArrayList<>();
+            try { cands = ImageFinder.findQuote(q.portraitQ, q.eraQ, q.themeQ); } catch (Throwable ignored) { }
+            final List<ImageFinder.Cand> got = cands;
+            ui.post(() -> {
+                p.qCands = got;
+                p.qPick = got.isEmpty() ? -1 : 0;
+                if (poem == p) showQuoteReview();
+            });
+        });
+    }
+
+    private EditText qQuoteF, qPersonF, qInfoF;
+    private final java.util.Map<String, Bitmap> thumbs = new java.util.HashMap<>();
+    private static final int REQ_PHOTO = 79;
+
+    private void collectQuote() {
+        if (qQuoteF == null || poem == null || !poem.quote) return;
+        poem.qText = qQuoteF.getText().toString().trim();
+        poem.qPerson = qPersonF.getText().toString().trim();
+        poem.qInfo = qInfoF.getText().toString().trim();
+    }
+
+    private void showQuoteReview() {
+        screen = "quote-review";
+        final Poem p = poem;
+        LinearLayout col = page("Review the quote", false);
+        LinearLayout cv = card();
+        cv.addView(label("Quote", 13, MUTE));
+        qQuoteF = field("", true, 3);
+        qQuoteF.setText(p.qText);
+        cv.addView(qQuoteF);
+        gap(cv, 6);
+        cv.addView(label("Who said it", 13, MUTE));
+        qPersonF = field("", true, 1);
+        qPersonF.setText(p.qPerson);
+        cv.addView(qPersonF);
+        gap(cv, 6);
+        cv.addView(label("Era and source (optional)", 13, MUTE));
+        qInfoF = field("", true, 1);
+        qInfoF.setText(p.qInfo);
+        cv.addView(qInfoF);
+        gap(cv, 10);
+        cv.addView(label("Background", 13, MUTE));
+        LinearLayout bgr = row();
+        bgr.addView(weight(btn("📷 Photo", p.qPick >= 0, v -> {
+            if (p.qCands.isEmpty()) { toast("No photo found — search below, or use a drawn background."); return; }
+            collectQuote();
+            p.qPick = Math.max(0, p.qPick);
+            showQuoteReview();
+        })));
+        gapH(bgr, 6);
+        bgr.addView(weight(btn("🎨 Drawn background", p.qPick < 0, v -> {
+            collectQuote();
+            p.qPick = -1;
+            showQuoteReview();
+        })));
+        cv.addView(bgr);
+        addQuotePhotoRow(cv, p);
+        col.addView(cv);
+        gap(col, 10);
+        col.addView(btn("Make the video", true, v -> {
+            collectQuote();
+            if (p.qText.isEmpty() || p.qPerson.isEmpty()) { toast("The quote and who said it can't be empty."); return; }
+            Poem fresh = Quotes.toPoem(qCandOf(p));
+            fresh.qCands = p.qCands;
+            fresh.qPick = p.qPick;
+            poem = fresh;
+            startGenerate();
+        }));
+    }
+
+    private static Quotes.Cand qCandOf(Poem p) {
+        Quotes.Cand q = new Quotes.Cand();
+        q.quote = p.qText;
+        q.person = p.qPerson;
+        String[] parts = p.qInfo.split("\\s*·\\s*", 2);
+        q.era = parts.length > 0 ? parts[0].trim() : "";
+        q.source = parts.length > 1 ? parts[1].trim() : "";
+        return q;
+    }
+
+    /** The chosen photo, Next photo / No photo, a search box and "upload my own photo" — as in Reel. */
+    private void addQuotePhotoRow(LinearLayout cv, Poem p) {
+        gap(cv, 8);
+        ImageFinder.Cand cd = p.qPick >= 0 && p.qPick < p.qCands.size() ? p.qCands.get(p.qPick) : null;
+        if (p.qCands.isEmpty()) {
+            cv.addView(label("No free-licence photo found — a drawn background is used."
+                    + (ImageFinder.lastError.isEmpty() ? "" : "\n(" + ImageFinder.lastError + ")"), 12, MUTE));
+        } else {
+            LinearLayout r = row();
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            GradientDrawable tb = new GradientDrawable();
+            tb.setCornerRadius(dp(10));
+            tb.setColor(0xFF2A2622);
+            iv.setBackground(tb);
+            iv.setClipToOutline(true);
+            r.addView(iv, new LinearLayout.LayoutParams(dp(84), dp(150)));
+            gapH(r, 12);
+            LinearLayout side = new LinearLayout(this);
+            side.setOrientation(LinearLayout.VERTICAL);
+            side.addView(label(cd == null ? "No photo — a drawn background is used." : (p.qPick + 1) + " of " + p.qCands.size() + "  ·  " + cd.credit, 12, MUTE));
+            gap(side, 6);
+            LinearLayout br = row();
+            br.addView(weight(small("Next photo", v -> {
+                collectQuote();
+                p.qPick = (Math.max(-1, p.qPick) + 1) % p.qCands.size();
+                showQuoteReview();
+            })));
+            gapH(br, 6);
+            br.addView(weight(small(cd == null ? "Use photo" : "No photo", v -> {
+                collectQuote();
+                p.qPick = cd == null ? 0 : -1;
+                showQuoteReview();
+            })));
+            side.addView(br);
+            r.addView(side, new LinearLayout.LayoutParams(0, -2, 1));
+            cv.addView(r);
+            if (cd != null) loadThumb(iv, cd.thumb.isEmpty() ? cd.url : cd.thumb);
+        }
+        gap(cv, 6);
+        cv.addView(small("Upload my own photo", v -> {
+            collectQuote();
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("image/*");
+            startActivityForResult(i, REQ_PHOTO);
+        }));
+        gap(cv, 6);
+        final EditText f = plain("Search other photos (English words, e.g. sunrise mountains)", "");
+        cv.addView(f);
+        cv.addView(small("Search photos", v -> {
+            String q = f.getText().toString().trim();
+            if (q.isEmpty()) { toast("Type what the photo should show."); return; }
+            collectQuote();
+            toast("Searching…");
+            ex.submit(() -> {
+                List<ImageFinder.Cand> r = ImageFinder.findWith(q);
+                ui.post(() -> {
+                    if (r.isEmpty()) { toast("Nothing found. " + ImageFinder.lastError); return; }
+                    p.qCands = r;
+                    p.qPick = 0;
+                    if (poem == p && screen.equals("quote-review")) showQuoteReview();
+                });
+            });
+        }));
+    }
+
+    private void loadThumb(ImageView iv, String url) {
+        Bitmap have = thumbs.get(url);
+        if (have != null) { iv.setImageBitmap(have); return; }
+        ex.submit(() -> {
+            try {
+                byte[] b;
+                if (url.startsWith("/")) b = java.nio.file.Files.readAllBytes(new java.io.File(url).toPath());
+                else {
+                    java.util.Map<String, String> h = new java.util.HashMap<>();
+                    h.put("User-Agent", Story.UA);
+                    b = Net.get(url, h);
+                }
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o);
+                int s = 1;
+                while (Math.max(o.outWidth, o.outHeight) / s > 400) s *= 2;
+                o = new android.graphics.BitmapFactory.Options();
+                o.inSampleSize = s;
+                Bitmap bm = android.graphics.BitmapFactory.decodeByteArray(b, 0, b.length, o);
+                if (bm == null) return;
+                thumbs.put(url, bm);
+                ui.post(() -> iv.setImageBitmap(bm));
+            } catch (Exception ignored) { }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_PHOTO || res != Activity.RESULT_OK || data == null || data.getData() == null || poem == null || !poem.quote) return;
+        final Poem p = poem;
+        final Uri uri = data.getData();
+        ex.submit(() -> {
+            try {
+                java.io.File dir = new java.io.File(getFilesDir(), "photos");
+                dir.mkdirs();
+                java.io.File f = new java.io.File(dir, "own_" + System.currentTimeMillis() + ".img");
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+                if (o.outWidth <= 0) throw new Exception("not an image");
+                ImageFinder.Cand cd = new ImageFinder.Cand();
+                cd.url = f.getAbsolutePath();
+                cd.thumb = cd.url;
+                cd.credit = "Your own photo";
+                ui.post(() -> {
+                    p.qCands.add(0, cd);
+                    p.qPick = 0;
+                    if (poem == p && screen.equals("quote-review")) showQuoteReview();
+                });
+            } catch (Exception e) { ui.post(() -> toast("Could not read that image.")); }
+        });
+    }
 
     private void runQuoteFind(String topic) {
         if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) { toast("Add your Gemini key in Settings first."); showSettings(); return; }
@@ -1215,7 +1430,7 @@ public class MainActivity extends Activity {
         col.addView(cap);
 
         if (poem != null && poem.checked && !poem.verses.isEmpty()) {
-            col.addView(btn(poem.quote ? "Another look (new photo and font)" : fromHistory ? "Make it again (new look)" : "Another look (same voice, free)",
+            col.addView(btn(poem.quote ? "Another look (new font and colours)" : fromHistory ? "Make it again (new look)" : "Another look (same voice, free)",
                     false, v -> startGenerate()));
             if ((!poem.isQuran() || poem.hadith) && !poem.quote) {
                 gap(col, 8);
@@ -1594,12 +1809,13 @@ public class MainActivity extends Activity {
     }
 
     private ScrollView curScroll;
-    private String curScreen = "";
+    private String curKey = "";
 
     private LinearLayout page(String title, boolean settingsButton) {
         // refreshing the same screen (next photo, a choice…) keeps the scroll position instead of jumping to the top
-        final int keepY = curScroll != null && curScreen.equals(screen) ? curScroll.getScrollY() : 0;
-        curScreen = screen;
+        String key = screen + "|" + title + "|" + Prefs.s(this, Prefs.MODE, "");
+        final int keepY = curScroll != null && curKey.equals(key) ? curScroll.getScrollY() : 0;
+        curKey = key;
         root.removeAllViews();
         ScrollView sv = new ScrollView(this);
         curScroll = sv;

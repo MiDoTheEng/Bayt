@@ -15,6 +15,7 @@ import java.util.List;
 final class Quotes {
     static final class Cand {
         String quote = "", person = "", era = "", source = "";
+        String portraitQ = "", eraQ = "", themeQ = "";   // English search words for the photos (as in Reel)
     }
 
     private Quotes() {}
@@ -42,7 +43,14 @@ final class Quotes {
         if (!used.isEmpty()) pr.append("Do not repeat any of these quotes:\n").append(used).append('\n');
         pr.append("Return ONLY one JSON object: {\"quotes\":[{\"quote\":\"...\",\"person\":\"the name as Arabs know it\",")
           .append("\"era\":\"their era or lifetime in Arabic, e.g. العصر العباسي or ١٨٨٣–١٩٣١\",")
-          .append("\"source\":\"where it comes from in Arabic, e.g. من ديوانه / من كتاب النبي، or empty if unknown\"}]}");
+          .append("\"source\":\"where it comes from in Arabic, e.g. من ديوانه / من كتاب النبي، or empty if unknown\",")
+          .append("\"died\": the year the person died (0 if alive),")
+          .append("\"portrait_query\": the person's name in English if they died before 1960 (their photo is then public domain), otherwise \"\",")
+          .append("\"era_query\": 3 to 5 English words describing an old painting, miniature, manuscript illustration or engraving of a man ")
+          .append("(or woman, if the speaker was a woman) from the speaker's era and culture, e.g. \"medieval Arabic scholar miniature\", ")
+          .append("\"Arab poet manuscript illustration\", \"19th century Arab portrait painting\"; for a modern speaker use \"\",")
+          .append("\"theme_query\": 2 to 4 English words describing a calm, beautiful photograph that matches the quote's mood ")
+          .append("(landscape, sky, sea, road, light, desert), never people}]}");
         JSONObject j;
         try { j = Gem.jsonSearched(c, pr.toString(), 0.7); }
         catch (Exception e) { j = Gem.json(c, pr.toString(), 0.7, false); }   // search not available: plain answer
@@ -56,6 +64,11 @@ final class Quotes {
             q.person = o.optString("person", "").trim();
             q.era = o.optString("era", "").trim();
             q.source = o.optString("source", "").trim();
+            int died = o.optInt("died", 0);
+            q.portraitQ = died > 0 && died < 1960 ? o.optString("portrait_query", "").trim() : "";
+            q.eraQ = o.optString("era_query", "").trim();
+            q.themeQ = o.optString("theme_query", "").trim();
+            if (q.themeQ.isEmpty()) q.themeQ = "calm desert sunset";
             if (q.quote.isEmpty() || q.person.isEmpty()) continue;
             out.add(q);
         }

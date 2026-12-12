@@ -34,7 +34,9 @@ final class Poem {
     // Hadith videos: exact diacritized text from the collection (never AI), read by the AI voice
     long bgSeed = 0;
     boolean quote = false;                     // Arabic quote video: just the quote over a photo
-    String qText = "", qPerson = "", qInfo = "";                           // poetry: seed of the drawn scene (to keep it)
+    String qText = "", qPerson = "", qInfo = "";
+    java.util.List<ImageFinder.Cand> qCands = new ArrayList<>();   // photos found for the quote
+    int qPick = -1;                                                // chosen photo, -1 = drawn background                           // poetry: seed of the drawn scene (to keep it)
     boolean hadith = false;
     String hBook = "", hText = "", hSrc = "";
     int hNo = 0;
@@ -150,7 +152,11 @@ final class Poem {
             if (story) j.put("sty", true).put("lang", lang).put("srcTitle", sourceTitle).put("srcUrl", sourceUrl)
                         .put("srcText", sourceText).put("imgQ", new org.json.JSONArray(imageQueries));
             if (bgSeed != 0) j.put("bgs", String.valueOf(bgSeed));
-            if (quote) j.put("qt", true).put("qtx", qText).put("qtp", qPerson).put("qti", qInfo).put("lang", lang);
+            if (quote) {
+                org.json.JSONArray qc = new org.json.JSONArray();
+                for (ImageFinder.Cand cd : qCands) qc.put(cd.json());
+                j.put("qt", true).put("qtx", qText).put("qtp", qPerson).put("qti", qInfo).put("lang", lang).put("qc", qc).put("qpick", qPick);
+            }
             if (hadith) j.put("hd", true).put("hb", hBook).put("hn", hNo).put("ht", hText).put("hs", hSrc)
                          .put("qtr", new org.json.JSONArray(translations)).put("htr", new org.json.JSONArray(hTr));
             return j;
@@ -194,6 +200,9 @@ final class Poem {
         p.qPerson = j.optString("qtp", "");
         p.qInfo = j.optString("qti", "");
         if (p.quote) p.lang = j.optString("lang", "ar");
+        org.json.JSONArray qc = j.optJSONArray("qc");
+        if (qc != null) for (int i = 0; i < qc.length(); i++) p.qCands.add(ImageFinder.Cand.of(qc.optJSONObject(i)));
+        p.qPick = Math.min(j.optInt("qpick", -1), p.qCands.size() - 1);
         p.hadith = j.optBoolean("hd", false);
         p.hBook = j.optString("hb", "");
         p.hNo = j.optInt("hn", 0);
