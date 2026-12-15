@@ -23,6 +23,11 @@ import java.util.Map;
  * the credit goes into the video description automatically.
  */
 final class ImageFinder {
+    static final String OWN_PHOTO = "Your own photo";
+
+    /** A photo the person uploaded: it is theirs, so it never goes in the description. */
+    static boolean own(String credit) { return credit == null || credit.trim().isEmpty() || credit.trim().equals(OWN_PHOTO); }
+
     static final class Cand {
         String url = "", thumb = "", credit = "";
 

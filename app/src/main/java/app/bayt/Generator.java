@@ -542,7 +542,7 @@ final class Generator {
             rc.style = Recipe.NATURE;
             rc.text = 0xFFFFFFFF;
             rc.accent = 0xFFF3D9A4;
-            poem.description += "\n\nالصورة: " + cd.credit;
+            if (!ImageFinder.own(cd.credit)) poem.description += "\n\nالصورة: " + cd.credit;   // your own photo: no credit
         }   // else: a drawn background (the recipe's own style)
         // long enough to read it calmly (twice), never shorter than 9 s
         int words = poem.qText.split("\\s+").length;

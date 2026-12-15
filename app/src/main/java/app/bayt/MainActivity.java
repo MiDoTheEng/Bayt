@@ -886,7 +886,7 @@ public class MainActivity extends Activity {
                 ImageFinder.Cand cd = new ImageFinder.Cand();
                 cd.url = f.getAbsolutePath();
                 cd.thumb = cd.url;
-                cd.credit = "Your own photo";
+                cd.credit = ImageFinder.OWN_PHOTO;
                 ui.post(() -> {
                     p.qCands.add(0, cd);
                     p.qPick = 0;
