@@ -569,6 +569,20 @@ public class MainActivity extends Activity {
             qc.addView(topic);
             col.addView(qc);
             gap(col, 8);
+
+            LinearLayout tc = card();
+            tc.addView(label("🔥 Trending Arabs now", 15, GOLD));
+            tc.addView(label("The 3 most-read famous Arabs (writers, poets, thinkers and others with known sayings) on Arabic Wikipedia "
+                    + "in the last 2 days. Free — no Gemini used. Tap one to get 3 of their quotes.", 12, MUTE));
+            gap(tc, 6);
+            TextView tStat = label("", 12, MUTE);
+            LinearLayout tBox = new LinearLayout(this);
+            tBox.setOrientation(LinearLayout.VERTICAL);
+            tc.addView(btn("Show the top 3 trending", false, v -> loadTrends(false, tBox, tStat, topic)));
+            tc.addView(tStat);
+            tc.addView(tBox);
+            col.addView(tc);
+            gap(col, 8);
             col.addView(btn("Find 3 quotes", true, v -> {
                 Prefs.put(this, Prefs.QT_TOPIC, topic.getText().toString().trim());
                 runQuoteFind(topic.getText().toString().trim());
@@ -634,6 +648,38 @@ public class MainActivity extends Activity {
     }
 
     private List<Quotes.Cand> lastQuotes;
+
+    /** Fills box in place (no jump to the top). Runs only on tap; cached 6 hours. Tapping a name finds 3 of their quotes. */
+    private void loadTrends(boolean fresh, LinearLayout box, TextView stat, EditText topic) {
+        stat.setText("Checking who is trending…");
+        ex.submit(() -> {
+            try {
+                List<Trends.Person> ps = Trends.top3(this, "arab", fresh);
+                ui.post(() -> {
+                    box.removeAllViews();
+                    stat.setText("");
+                    for (Trends.Person p : ps) {
+                        gap(box, 6);
+                        Button b = btn(p.name, true, v -> {
+                            topic.setText(p.name);
+                            Prefs.put(this, Prefs.QT_TOPIC, p.name);
+                            runQuoteFind(p.name);
+                        });
+                        b.setTypeface(arabic);
+                        b.setTextSize(17);
+                        box.addView(b);
+                        TextView about = label((p.about.isEmpty() ? "" : p.about + "\n") + Trends.why(p), 12, MUTE, arabic);
+                        about.setGravity(Gravity.RIGHT);
+                        box.addView(about);
+                    }
+                    gap(box, 6);
+                    box.addView(btn("Refresh the trending list", false, v -> loadTrends(true, box, stat, topic)));
+                });
+            } catch (Throwable e) {
+                ui.post(() -> stat.setText("Could not get the trending list: " + e.getMessage()));
+            }
+        });
+    }
 
     /** Like Reel: find photos that match the quote (portrait, art of the era, the mood), then review. */
     private void openQuote(Quotes.Cand q) {
