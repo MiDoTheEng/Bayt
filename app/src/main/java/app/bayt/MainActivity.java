@@ -563,7 +563,7 @@ public class MainActivity extends Activity {
 
         if (isAr) {
             LinearLayout qc = card();
-            qc.addView(label("Topic or person (optional) — e.g. الصبر، الصداقة، جبران خليل جبران", 13, MUTE));
+            qc.addView(label("Topic or person (optional) — e.g. الصبر، الحب، المتنبي. Empty = instant quotes from the built-in library (no internet, no quota).", 13, MUTE));
             EditText topic = field("اتركه فارغًا لمقولات متنوعة", true, 1);
             topic.setText(Prefs.s(this, Prefs.QT_TOPIC, ""));
             qc.addView(topic);
@@ -897,8 +897,7 @@ public class MainActivity extends Activity {
     }
 
     private void runQuoteFind(String topic) {
-        if (Prefs.s(this, Prefs.GEM_KEY).isEmpty()) { toast("Add your Gemini key in Settings first."); showSettings(); return; }
-        showBusy("Finding 3 real Arabic quotes and checking who said them…");
+        showBusy(topic.isEmpty() ? "Picking 3 quotes…" : "Finding quotes about “" + topic + "”…");
         ex.submit(() -> {
             try {
                 List<Quotes.Cand> q = Quotes.find(this, topic);
