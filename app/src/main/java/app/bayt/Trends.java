@@ -30,7 +30,8 @@ import java.util.TimeZone;
  *    Living politicians and convicted people are dropped (hot politics / crime limit ads).
  * 3. The 3 most-read are returned. Cached for 6 hours; runs only when you tap the button.
  *
- * mode: "en" = English quotes, "ar" = Arabic quotes (anyone famous), "arab" = famous Arabs only (Bayt).
+ * mode: "en" = English quotes, "ar" = Arabic quotes (anyone famous), "arab" = famous Arabs only (Bayt),
+ *       "football" = players and coaches, Arabic + English Wikipedia together (Kora).
  */
 final class Trends {
     static final class Person {
@@ -50,10 +51,83 @@ final class Trends {
             List<Person> cached = fromJson(sp.getString("v_" + mode, "[]"));
             if (!cached.isEmpty()) return cached;
         }
-        boolean en = mode.equals("en");
-        String wiki = en ? "en" : "ar";
+        boolean en = mode.equals("en"), football = mode.equals("football");
+        String[] wikis = football ? new String[]{"ar", "en"} : new String[]{en ? "en" : "ar"};
 
-        // 1 — most-read pages, last 2 days that are ready (yesterday may not be published yet)
+        Map<String, Long> qidViews = new HashMap<>();   // Wikidata id → reads (summed over days and wikis)
+        Map<String, String> qidTitle = new HashMap<>();
+        for (String wiki : wikis) collect(wiki, qidViews, qidTitle);
+        if (qidViews.isEmpty()) throw new Exception("Wikipedia's trending list is not available right now. Try again later.");
+        Map<String, String> qidOf = qidTitle;
+
+        // keep quotable people (or players, for football) — one small Wikidata query
+        StringBuilder vals = new StringBuilder();
+        for (String id : qidOf.keySet()) vals.append(" wd:").append(id);
+        String lang = en ? "en" : "ar";
+        String quotable = football
+                ? "?item wdt:P106 ?job . VALUES ?job { wd:Q937857 wd:Q628099 }"   // footballer, football manager
+                : mode.equals("arab")
+                ? "{ ?wq schema:about ?item ; schema:isPartOf ?site . VALUES ?site { <https://ar.wikiquote.org/> <https://en.wikiquote.org/> } }"
+                  + " UNION { ?item wdt:P106 ?job . VALUES ?job { wd:Q36180 wd:Q49757 wd:Q4964182 wd:Q6625963 wd:Q1234713 wd:Q1622272 wd:Q11774202 wd:Q482980 wd:Q1930187 } }"
+                : "?wq schema:about ?item ; schema:isPartOf ?site . VALUES ?site { <https://en.wikiquote.org/>"
+                  + (en ? "" : " <https://ar.wikiquote.org/>") + " }";
+        String arab = mode.equals("arab")
+                ? "{ ?item wdt:P1412|wdt:P103 wd:Q13955 } UNION { ?item wdt:P27 ?ctry . ?ctry wdt:P463 wd:Q7172 }"
+                : "";
+        String sparql = "SELECT DISTINCT ?item ?name ?nameEn ?about ?died WHERE { VALUES ?item {" + vals + " } "
+                + "?item wdt:P31 wd:Q5 . " + quotable + " " + arab + " "
+                + "FILTER NOT EXISTS { ?item wdt:P1399 [] } "                                       // convicted of a crime
+                + "FILTER NOT EXISTS { ?item wdt:P106 wd:Q82955 . FILTER NOT EXISTS { ?item wdt:P570 [] } } "   // living politician
+                + "OPTIONAL { ?item wdt:P570 ?died } "
+                + "OPTIONAL { ?item rdfs:label ?name FILTER(lang(?name)='" + lang + "') } "
+                + "OPTIONAL { ?item rdfs:label ?nameEn FILTER(lang(?nameEn)='en') } "
+                + "OPTIONAL { ?item schema:description ?about FILTER(lang(?about)='" + lang + "') } }";
+        Map<String, String> h = new HashMap<>();
+        h.put("Accept", "application/sparql-results+json");
+        h.put("Content-Type", "application/x-www-form-urlencoded");
+        JSONArray rows = new JSONObject(post("https://query.wikidata.org/sparql", h, "format=json&query=" + enc(sparql)))
+                .getJSONObject("results").getJSONArray("bindings");
+
+        Map<String, Person> people = new LinkedHashMap<>();
+        long monthAgo = System.currentTimeMillis() - 30L * 24 * 3600 * 1000;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject r = rows.getJSONObject(i);
+            String uri = val(r, "item");
+            String id = uri.substring(uri.lastIndexOf('/') + 1);
+            Person p = people.get(id);
+            if (p == null) {
+                p = new Person();
+                p.qid = id;
+                String title = qidOf.get(id);
+                p.name = !val(r, "name").isEmpty() ? val(r, "name")
+                        : !val(r, "nameEn").isEmpty() ? val(r, "nameEn") : title == null ? id : title.replace('_', ' ');
+                p.about = val(r, "about");
+                Long v = qidViews.get(id);
+                p.views = v == null ? 0 : v;
+                people.put(id, p);
+            }
+            String died = val(r, "died");
+            if (died.length() >= 10) {
+                try {
+                    Calendar dc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
+                    dc.clear();
+                    dc.set(Integer.parseInt(died.substring(0, 4)), Integer.parseInt(died.substring(5, 7)) - 1,
+                            Integer.parseInt(died.substring(8, 10)));
+                    if (dc.getTimeInMillis() > monthAgo) p.diedRecently = true;
+                } catch (Exception ignored) { }
+            }
+        }
+        List<Person> out = new ArrayList<>(people.values());
+        out.sort((x, y) -> Long.compare(y.views, x.views));
+        if (out.size() > 3) out = new ArrayList<>(out.subList(0, 3));
+        if (out.isEmpty()) throw new Exception("No quotable person is trending right now. Try again later.");
+
+        sp.edit().putLong("t_" + mode, System.currentTimeMillis()).putString("v_" + mode, toJson(out)).apply();
+        return out;
+    }
+
+    /** Most-read pages of the last 2 ready days on one Wikipedia, mapped to Wikidata ids. */
+    private static void collect(String wiki, Map<String, Long> qidViews, Map<String, String> qidTitle) throws Exception {
         Map<String, Long> views = new HashMap<>();
         int days = 0;
         Calendar cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
@@ -78,13 +152,12 @@ final class Trends {
                 views.put(t, (old == null ? 0 : old) + a.optLong("views"));
             }
         }
-        if (views.isEmpty()) throw new Exception("Wikipedia's trending list is not available right now. Try again later.");
+        if (views.isEmpty()) return;
         List<Map.Entry<String, Long>> ranked = new ArrayList<>(views.entrySet());
         ranked.sort((x, y) -> Long.compare(y.getValue(), x.getValue()));
         if (ranked.size() > 150) ranked = ranked.subList(0, 150);
 
-        // 2 — article titles → Wikidata ids (50 per request)
-        Map<String, String> qidOf = new HashMap<>();   // qid → original title
+        // article titles → Wikidata ids (50 per request)
         for (int s = 0; s < ranked.size(); s += 50) {
             StringBuilder titles = new StringBuilder();
             List<String> chunk = new ArrayList<>();
@@ -115,72 +188,12 @@ final class Trends {
                 String n = t.replace('_', ' ');
                 for (int hop = 0; hop < 3 && follow.containsKey(n); hop++) n = follow.get(n);
                 String id = qidByTitle.get(n);
-                if (id != null && !qidOf.containsKey(id)) qidOf.put(id, t);
+                if (id == null) continue;
+                Long old = qidViews.get(id);
+                qidViews.put(id, (old == null ? 0 : old) + views.get(t));
+                if (!qidTitle.containsKey(id)) qidTitle.put(id, t);
             }
         }
-        if (qidOf.isEmpty()) throw new Exception("Could not read the trending list. Try again later.");
-
-        // 3 — keep quotable people (one small Wikidata query)
-        StringBuilder vals = new StringBuilder();
-        for (String id : qidOf.keySet()) vals.append(" wd:").append(id);
-        String lang = en ? "en" : "ar";
-        String quotable = mode.equals("arab")
-                ? "{ ?wq schema:about ?item ; schema:isPartOf ?site . VALUES ?site { <https://ar.wikiquote.org/> <https://en.wikiquote.org/> } }"
-                  + " UNION { ?item wdt:P106 ?job . VALUES ?job { wd:Q36180 wd:Q49757 wd:Q4964182 wd:Q6625963 wd:Q1234713 wd:Q1622272 wd:Q11774202 wd:Q482980 wd:Q1930187 } }"
-                : "?wq schema:about ?item ; schema:isPartOf ?site . VALUES ?site { <https://en.wikiquote.org/>"
-                  + (en ? "" : " <https://ar.wikiquote.org/>") + " }";
-        String arab = mode.equals("arab")
-                ? "{ ?item wdt:P1412|wdt:P103 wd:Q13955 } UNION { ?item wdt:P27 ?ctry . ?ctry wdt:P463 wd:Q7172 }"
-                : "";
-        String sparql = "SELECT DISTINCT ?item ?name ?nameEn ?about ?died WHERE { VALUES ?item {" + vals + " } "
-                + "?item wdt:P31 wd:Q5 . " + quotable + " " + arab + " "
-                + "FILTER NOT EXISTS { ?item wdt:P1399 [] } "                                       // convicted of a crime
-                + "FILTER NOT EXISTS { ?item wdt:P106 wd:Q82955 . FILTER NOT EXISTS { ?item wdt:P570 [] } } "   // living politician
-                + "OPTIONAL { ?item wdt:P570 ?died } "
-                + "OPTIONAL { ?item rdfs:label ?name FILTER(lang(?name)='" + lang + "') } "
-                + "OPTIONAL { ?item rdfs:label ?nameEn FILTER(lang(?nameEn)='en') } "
-                + "OPTIONAL { ?item schema:description ?about FILTER(lang(?about)='" + lang + "') } }";
-        Map<String, String> h = new HashMap<>();
-        h.put("Accept", "application/sparql-results+json");
-        JSONArray rows = new JSONObject(get("https://query.wikidata.org/sparql?format=json&query=" + enc(sparql), h))
-                .getJSONObject("results").getJSONArray("bindings");
-
-        Map<String, Person> people = new LinkedHashMap<>();
-        long monthAgo = System.currentTimeMillis() - 30L * 24 * 3600 * 1000;
-        for (int i = 0; i < rows.length(); i++) {
-            JSONObject r = rows.getJSONObject(i);
-            String uri = val(r, "item");
-            String id = uri.substring(uri.lastIndexOf('/') + 1);
-            Person p = people.get(id);
-            if (p == null) {
-                p = new Person();
-                p.qid = id;
-                String title = qidOf.get(id);
-                p.name = !val(r, "name").isEmpty() ? val(r, "name")
-                        : !val(r, "nameEn").isEmpty() ? val(r, "nameEn") : title == null ? id : title.replace('_', ' ');
-                p.about = val(r, "about");
-                Long v = title == null ? null : views.get(title);
-                p.views = v == null ? 0 : v;
-                people.put(id, p);
-            }
-            String died = val(r, "died");
-            if (died.length() >= 10) {
-                try {
-                    Calendar dc = Calendar.getInstance(TimeZone.getTimeZone("UTC"));
-                    dc.clear();
-                    dc.set(Integer.parseInt(died.substring(0, 4)), Integer.parseInt(died.substring(5, 7)) - 1,
-                            Integer.parseInt(died.substring(8, 10)));
-                    if (dc.getTimeInMillis() > monthAgo) p.diedRecently = true;
-                } catch (Exception ignored) { }
-            }
-        }
-        List<Person> out = new ArrayList<>(people.values());
-        out.sort((x, y) -> Long.compare(y.views, x.views));
-        if (out.size() > 3) out = new ArrayList<>(out.subList(0, 3));
-        if (out.isEmpty()) throw new Exception("No quotable person is trending right now. Try again later.");
-
-        sp.edit().putLong("t_" + mode, System.currentTimeMillis()).putString("v_" + mode, toJson(out)).apply();
-        return out;
     }
 
     /** "1.2M reads in 2 days" style line for the list. */
@@ -188,6 +201,12 @@ final class Trends {
         String n = p.views >= 1_000_000 ? String.format(Locale.US, "%.1fM", p.views / 1e6)
                 : p.views >= 1000 ? (p.views / 1000) + "K" : String.valueOf(p.views);
         return (p.diedRecently ? "Died recently · " : "") + n + " Wikipedia reads in 2 days";
+    }
+
+    static String whyAr(Person p) {
+        String n = p.views >= 1_000_000 ? String.format(Locale.US, "%.1f مليون", p.views / 1e6)
+                : p.views >= 1000 ? (p.views / 1000) + " ألف" : String.valueOf(p.views);
+        return n + " قراءة على ويكيبيديا في آخر يومين";
     }
 
     // ------------------------------------------------------------------ helpers
@@ -199,13 +218,21 @@ final class Trends {
 
     private static String enc(String s) throws IOException { return URLEncoder.encode(s, "UTF-8"); }
 
-    private static String get(String url, Map<String, String> headers) throws IOException {
+    private static String get(String url, Map<String, String> headers) throws IOException { return post(url, headers, null); }
+
+    /** GET when body is null, otherwise a form POST (the Wikidata query can be too long for a URL). */
+    private static String post(String url, Map<String, String> headers, String body) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setRequestProperty("User-Agent", UA);
         if (headers != null) for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
         try {
+            if (body != null) {
+                c.setDoOutput(true);
+                c.setRequestMethod("POST");
+                try (java.io.OutputStream o = c.getOutputStream()) { o.write(body.getBytes(StandardCharsets.UTF_8)); }
+            }
             int code = c.getResponseCode();
             if (code < 200 || code >= 300) throw new IOException("HTTP " + code);
             ByteArrayOutputStream b = new ByteArrayOutputStream();
